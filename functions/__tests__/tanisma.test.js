@@ -15,6 +15,7 @@ const {
   basvuruVerisi,
 } = require('../tanismaUtils.js');
 const { tanismaFormuIsle } = require('../tanisma.js');
+const { rateLimitKontrol } = require('../helpers.js');
 const { leadBildirimIcerigi } = require('../leadUtils.js');
 
 const SIMDI = new Date('2026-12-11T12:00:00+03:00');
@@ -237,5 +238,44 @@ describe('tanismaFormuIsle', () => {
     expect(guncelleme.web.basvuruSayisi).toBe(3);
     expect(batch.set).toHaveBeenCalledTimes(1);
     expect(batch.set.mock.calls[0][1].tekrar).toBe(true);
+  });
+});
+
+// ── helpers.rateLimitKontrol — dışarıdan verilen db ile ──────────────────────
+describe('rateLimitKontrol (enjekte edilen db)', () => {
+  const limitDb = istekler => {
+    const tx = {
+      get: () => Promise.resolve({ exists: istekler !== null, data: () => ({ istekler }) }),
+      set: vi.fn(),
+    };
+    const db = {
+      collection: vi.fn(() => ({ doc: id => ({ id }) })),
+      runTransaction: fn => fn(tx),
+    };
+    return { db, tx };
+  };
+
+  it('ilk istekte sayaç verilen db üzerinde açılır', async () => {
+    const { db, tx } = limitDb(null);
+    await rateLimitKontrol('ipozet', 'tanisma', 5, 3600, db);
+    expect(db.collection).toHaveBeenCalledWith('rateLimits');
+    const [ref, veri] = tx.set.mock.calls[0];
+    expect(ref.id).toBe('ipozet_tanisma');
+    expect(veri.istekler).toHaveLength(1);
+  });
+
+  it('pencere dışındaki eski istekler sayılmaz', async () => {
+    const ikiSaatOnce = Date.now() - 2 * 3600 * 1000;
+    const { db, tx } = limitDb(Array(5).fill(ikiSaatOnce));
+    await rateLimitKontrol('ipozet', 'tanisma', 5, 3600, db);
+    expect(tx.set.mock.calls[0][1].istekler).toHaveLength(1);
+  });
+
+  it('pencere doluysa RATE_LIMIT_ASILDI fırlatır ve yazmaz', async () => {
+    const { db, tx } = limitDb(Array(5).fill(Date.now()));
+    await expect(rateLimitKontrol('ipozet', 'tanisma', 5, 3600, db)).rejects.toThrow(
+      'RATE_LIMIT_ASILDI'
+    );
+    expect(tx.set).not.toHaveBeenCalled();
   });
 });
