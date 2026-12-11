@@ -1,8 +1,9 @@
 /**
- * fonksiyon_yayini.test.js — "Fonksiyon ve Kural Yayını" iş akışı sözleşme testi
+ * ci_is_akislari.test.js — GitHub Actions iş akışı sözleşme testleri
  *
- * Production'a fonksiyon/kural yayınlayan iş akışının yanlışlıkla otomatik
- * tetiklenmesini veya main dışındaki kodu yayınlamasını engeller.
+ * - "Fonksiyon ve Kural Yayını": production'a fonksiyon/kural yayınlayan iş akışının
+ *   yanlışlıkla otomatik tetiklenmesini veya main dışındaki kodu yayınlamasını engeller.
+ * - Deploy / E2E: Playwright'ın desteklemediği bir çalıştırıcıya düşülmesini engeller.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
@@ -33,5 +34,20 @@ describe('Fonksiyon ve Kural Yayını iş akışı', () => {
     expect(yml).toContain('--non-interactive');
     expect(yml).toContain('europe-west1-kocpaneli.cloudfunctions.net/tanismaFormu');
     expect(yml).toContain('test "$kod" = "405"');
+  });
+});
+
+describe('Deploy iş akışı — E2E çalıştırıcısı', () => {
+  const deployYml = readFileSync(resolve(process.cwd(), '.github/workflows/deploy.yml'), 'utf8');
+  const e2eCalistirici = deployYml.split(/\n {2}e2e:\n/)[1]?.match(/runs-on:\s*(\S+)/)?.[1];
+  const playwrightSurumu = JSON.parse(
+    readFileSync(resolve(process.cwd(), 'node_modules/@playwright/test/package.json'), 'utf8')
+  ).version;
+  const [ana, ara] = playwrightSurumu.split('.').map(Number);
+
+  it("Playwright 1.63'ten eskiyken E2E işi Ubuntu 24.04'te çalışır (26.04'te Chromium kurulamıyor)", () => {
+    expect(e2eCalistirici).toBeTruthy();
+    const eskiPlaywright = ana === 1 && ara < 63;
+    expect(eskiPlaywright && e2eCalistirici !== 'ubuntu-24.04').toBe(false);
   });
 });
