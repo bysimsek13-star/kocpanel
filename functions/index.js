@@ -11,6 +11,7 @@
  *   medya.js     — YouTube playlist + Agora token + görüntülü reddet
  *   odeme.js     — İyzico checkout + kupon + aylık otomatik çekim
  *   kayit.js     — PayTR kayıt akışı (fiyatSorgula, kayitBaslat, paytrCallback)
+ *   lead.js      — Web tanışma talebi bildirimi + KVKK saklama temizliği
  *   helpers.js   — Paylaşılan yardımcılar (import edilmez, alt modüller kullanır)
  *
  * Deploy: firebase deploy --only functions
@@ -31,3 +32,4 @@ Object.assign(exports, require('./zamanlama'));
 Object.assign(exports, require('./medya'));
 Object.assign(exports, require('./odeme'));
 Object.assign(exports, require('./kayit'));
+Object.assign(exports, require('./lead'));
