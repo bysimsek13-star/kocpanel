@@ -59,19 +59,30 @@ jobs:
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
 
+      # ubuntu-latest imajında gcloud bulunacağı garanti değil
+      - name: gcloud kur
+        uses: google-github-actions/setup-gcloud@v2
+
       # Bilgi amaçlı: servis hesabında yayın için gereken izinlerden hangileri eksik?
       - name: Yetki kontrolü
         continue-on-error: true
+        env:
+          ISTENEN: '["cloudfunctions.functions.create","cloudfunctions.functions.update","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.generateUploadUrl","cloudfunctions.operations.get","cloudfunctions.functions.setIamPolicy","run.services.get","run.services.getIamPolicy","run.services.setIamPolicy","iam.serviceAccounts.actAs","cloudscheduler.jobs.create","cloudscheduler.jobs.update","cloudscheduler.jobs.get","firebaserules.rulesets.create","firebaserules.releases.create","firebaserules.releases.update","firebaserules.releases.list","serviceusage.services.get","artifactregistry.repositories.get"]'
         run: |
-          echo "Servis hesabı: $(jq -r .client_email "$GOOGLE_APPLICATION_CREDENTIALS")"
-          ISTENEN='["cloudfunctions.functions.create","cloudfunctions.functions.update","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.generateUploadUrl","cloudfunctions.operations.get","cloudfunctions.functions.setIamPolicy","run.services.get","run.services.getIamPolicy","run.services.setIamPolicy","iam.serviceAccounts.actAs","cloudscheduler.jobs.create","cloudscheduler.jobs.update","cloudscheduler.jobs.get","firebaserules.rulesets.create","firebaserules.releases.create","firebaserules.releases.update","firebaserules.releases.list","serviceusage.services.get","artifactregistry.repositories.get"]'
-          TOKEN=$(gcloud auth print-access-token)
-          curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+          curl -s -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H 'Content-Type: application/json' \
             "https://cloudresourcemanager.googleapis.com/v1/projects/kocpaneli:testIamPermissions" \
             -d "{\"permissions\": $ISTENEN}" > izinler.json
-          if jq -e '.error' izinler.json > /dev/null; then cat izinler.json; fi
-          jq -rn --argjson i "$ISTENEN" --slurpfile v izinler.json \
-            '$i - ($v[0].permissions // []) | if length == 0 then "Gereken izinlerin hepsi var." else "EKSİK İZİNLER:\n" + (map("  - " + .) | join("\n")) end'
+          node -e '
+            const fs = require("fs");
+            const istenen = JSON.parse(process.env.ISTENEN);
+            const yanit = JSON.parse(fs.readFileSync("izinler.json", "utf8"));
+            const kimlik = JSON.parse(fs.readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, "utf8"));
+            console.log("Servis hesabı:", kimlik.client_email);
+            if (yanit.error) console.log("API hatası:", JSON.stringify(yanit.error));
+            const eksik = istenen.filter(i => !(yanit.permissions || []).includes(i));
+            console.log(eksik.length ? "EKSİK İZİNLER:\n" + eksik.map(e => "  - " + e).join("\n") : "Gereken izinlerin hepsi var.");
+          '
 
       - name: Yayınla
         run: npx --yes firebase-tools@14 deploy --project kocpaneli --only "${{ steps.hedef.outputs.only }}" --non-interactive --force
