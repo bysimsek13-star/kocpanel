@@ -1,0 +1,92 @@
+name: Fonksiyon ve Kural Yayını
+
+# Elle tetiklenir: Actions → "Fonksiyon ve Kural Yayını" → Run workflow.
+# deploy.yml yalnızca hosting'i yayınlar; Cloud Functions ve Firestore kuralları buradan yayınlanır.
+# Servis hesabında yetki eksikse "Yetki kontrolü" adımı hangi izinlerin eksik olduğunu yazar.
+
+on:
+  workflow_dispatch:
+    inputs:
+      hedef:
+        description: 'Ne yayınlansın? lead = Firestore kuralları + tanismaFormu, leadBasvuruBildirim, leadSaklamaTemizligi'
+        type: choice
+        default: lead
+        options:
+          - lead
+          - kurallar
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fonksiyon-yayini
+  cancel-in-progress: false
+
+jobs:
+  yayin:
+    name: Yayınla (${{ inputs.hedef }})
+    runs-on: ubuntu-latest
+    # Yalnızca main'deki kod yayınlanır
+    if: github.ref == 'refs/heads/main'
+    env:
+      HEDEF: ${{ inputs.hedef }}
+      TANISMA_URL: https://europe-west1-kocpaneli.cloudfunctions.net/tanismaFormu
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Functions bağımlılıklarını yükle
+        run: npm ci --legacy-peer-deps
+        working-directory: functions
+
+      - name: Yayın hedefini belirle
+        id: hedef
+        run: |
+          case "$HEDEF" in
+            lead) echo "only=firestore:rules,functions:tanismaFormu,functions:leadBasvuruBildirim,functions:leadSaklamaTemizligi" >> "$GITHUB_OUTPUT" ;;
+            kurallar) echo "only=firestore:rules" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Bilinmeyen hedef: $HEDEF"; exit 1 ;;
+          esac
+
+      - name: Google Cloud kimlik doğrulaması
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      # Bilgi amaçlı: servis hesabında yayın için gereken izinlerden hangileri eksik?
+      - name: Yetki kontrolü
+        continue-on-error: true
+        run: |
+          echo "Servis hesabı: $(jq -r .client_email "$GOOGLE_APPLICATION_CREDENTIALS")"
+          ISTENEN='["cloudfunctions.functions.create","cloudfunctions.functions.update","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.generateUploadUrl","cloudfunctions.operations.get","cloudfunctions.functions.setIamPolicy","run.services.get","run.services.getIamPolicy","run.services.setIamPolicy","iam.serviceAccounts.actAs","cloudscheduler.jobs.create","cloudscheduler.jobs.update","cloudscheduler.jobs.get","firebaserules.rulesets.create","firebaserules.releases.create","firebaserules.releases.update","firebaserules.releases.list","serviceusage.services.get","artifactregistry.repositories.get"]'
+          TOKEN=$(gcloud auth print-access-token)
+          curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+            "https://cloudresourcemanager.googleapis.com/v1/projects/kocpaneli:testIamPermissions" \
+            -d "{\"permissions\": $ISTENEN}" > izinler.json
+          if jq -e '.error' izinler.json > /dev/null; then cat izinler.json; fi
+          jq -rn --argjson i "$ISTENEN" --slurpfile v izinler.json \
+            '$i - ($v[0].permissions // []) | if length == 0 then "Gereken izinlerin hepsi var." else "EKSİK İZİNLER:\n" + (map("  - " + .) | join("\n")) end'
+
+      - name: Yayınla
+        run: npx --yes firebase-tools@14 deploy --project kocpaneli --only "${{ steps.hedef.outputs.only }}" --non-interactive --force
+
+      - name: tanismaFormu canlı mı?
+        if: env.HEDEF == 'lead'
+        run: |
+          kod=$(curl -s -o govde.txt -w '%{http_code}' "$TANISMA_URL")
+          echo "GET → $kod $(cat govde.txt)"
+          test "$kod" = "405"
+          curl -s -D basliklar.txt -o /dev/null -X OPTIONS \
+            -H 'Origin: https://elsway.com.tr' \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: content-type' \
+            "$TANISMA_URL"
+          cat basliklar.txt
+          grep -qi '^access-control-allow-origin: https://elsway.com.tr' basliklar.txt
+          echo "tanismaFormu yayında; elsway.com.tr'den gelen isteklere açık."
