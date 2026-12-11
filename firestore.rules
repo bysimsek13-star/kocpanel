@@ -452,6 +452,11 @@ service cloud.firestore {
       match /gorevler/{gorevId} {
         allow read, write: if isFinans();
       }
+      // Web sitesi başvuru geçmişi — yalnızca web sunucusu (Admin SDK) yazar
+      match /basvurular/{basvuruId} {
+        allow read: if isFinans();
+        allow write: if false;
+      }
     }
 
     match /{document=**} {

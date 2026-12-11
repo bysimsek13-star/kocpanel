@@ -11,6 +11,7 @@ import {
   orderBy,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
+import { leadNormalize } from './crmUtils';
 
 export default function useCrm() {
   const [leads, setLeads] = useState([]);
@@ -21,7 +22,7 @@ export default function useCrm() {
     const unsub = onSnapshot(
       q,
       snap => {
-        setLeads(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        setLeads(snap.docs.map(d => leadNormalize({ id: d.id, ...d.data() })));
         setYukleniyor(false);
       },
       () => setYukleniyor(false)

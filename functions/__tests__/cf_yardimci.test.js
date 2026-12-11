@@ -215,6 +215,12 @@ describe('CF modülü smoke testi', () => {
   it('mesajCevapDurumGuncelle export var', () => {
     expect(cfModul?.mesajCevapDurumGuncelle).toBeDefined();
   });
+
+  it('web sitesi lead fonksiyonları export var', () => {
+    expect(cfModul?.tanismaFormu).toBeDefined();
+    expect(cfModul?.leadBasvuruBildirim).toBeDefined();
+    expect(cfModul?.leadSaklamaTemizligi).toBeDefined();
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

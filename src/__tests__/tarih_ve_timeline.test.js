@@ -7,7 +7,7 @@
  *                         mufredatHaritasiOlustur, gorusmeTimelineOlustur
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 import { bugunStr, dateToStr, bugunGunAdi, haftaBasStr } from '../utils/tarih.js';
 
@@ -35,10 +35,22 @@ describe('bugunStr', () => {
     expect(bugunStr()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('bugünün gerçek tarihiyle eşleşir', () => {
-    const bugun = new Date();
-    const beklenen = `${bugun.getFullYear()}-${String(bugun.getMonth() + 1).padStart(2, '0')}-${String(bugun.getDate()).padStart(2, '0')}`;
+  it('bugünün İstanbul tarihiyle eşleşir', () => {
+    // bugunStr Europe/Istanbul'a göre çalışır; UTC 21:00 sonrası yerel tarih bir gün ileridir
+    const beklenen = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(
+      new Date()
+    );
     expect(bugunStr()).toBe(beklenen);
+  });
+
+  it('regresyon: UTC 22:30 iken İstanbul tarihini (ertesi gün) döner', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-11T22:30:00Z'));
+    try {
+      expect(bugunStr()).toBe('2026-12-12');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -566,3 +566,44 @@ describe('goruntulu — durum geçiş kısıtı', () => {
     await assertFails(getDoc(doc(anonim(), 'goruntulu', SESSION_ID)));
   });
 });
+
+// ─── leads — web sitesi tanışma talepleri ────────────────────────────────────
+
+describe('leads ve basvurular (web sitesi)', () => {
+  const LEAD_ID = 'lead_web_1';
+
+  beforeEach(async () => {
+    await seedTemelVeri();
+    await testEnv.withSecurityRulesDisabled(async ctx => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'leads', LEAD_ID), { adSoyad: 'Test Veli', kanal: 'web' });
+      await setDoc(doc(db, 'leads', LEAD_ID, 'basvurular', 'b1'), { segment: 'yks' });
+    });
+  });
+
+  it('anonim kullanıcı lead oluşturamaz (yazma yalnızca web sunucusu)', async () => {
+    await assertFails(addDoc(collection(anonim(), 'leads'), { adSoyad: 'Spam' }));
+  });
+
+  it('anonim kullanıcı lead okuyamaz', async () => {
+    await assertFails(getDoc(doc(anonim(), 'leads', LEAD_ID)));
+  });
+
+  it('koç lead okuyamaz', async () => {
+    await assertFails(getDoc(doc(kocDb(), 'leads', LEAD_ID)));
+  });
+
+  it('admin başvuru geçmişini okuyabilir', async () => {
+    await assertSucceeds(getDoc(doc(adminDb(), 'leads', LEAD_ID, 'basvurular', 'b1')));
+  });
+
+  it('admin bile başvuru geçmişine yazamaz', async () => {
+    await assertFails(
+      setDoc(doc(adminDb(), 'leads', LEAD_ID, 'basvurular', 'b2'), { segment: 'lgs' })
+    );
+  });
+
+  it('koç başvuru geçmişini okuyamaz', async () => {
+    await assertFails(getDoc(doc(kocDb(), 'leads', LEAD_ID, 'basvurular', 'b1')));
+  });
+});

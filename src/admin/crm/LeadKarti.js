@@ -2,6 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { Btn } from '../../components/Shared';
 import { KADEME_RENK, DURUM_RENK } from './crmSabitleri';
+import { bekleyenSaat, yanitGecikti } from './crmUtils';
 
 function tarihStr(ts) {
   const d = ts?.toDate?.() || (ts ? new Date(ts) : null);
@@ -12,6 +13,7 @@ function tarihStr(ts) {
 const LeadKarti = React.memo(function LeadKarti({ lead, onDetay, s }) {
   const kademeRenk = KADEME_RENK[lead.kademe] || '#6b7280';
   const durumRenk = DURUM_RENK[lead.durum] || '#6b7280';
+  const gecikti = yanitGecikti(lead);
 
   return (
     <div
@@ -74,6 +76,14 @@ const LeadKarti = React.memo(function LeadKarti({ lead, onDetay, s }) {
             }}
           >
             {lead.kaynak}
+          </span>
+        )}
+        {lead.kanal === 'web' && (
+          <span style={{ fontSize: 11, color: '#0ea5e9', fontWeight: 700 }}>🌐 Web formu</span>
+        )}
+        {gecikti && (
+          <span style={{ fontSize: 11, color: '#ef4444', fontWeight: 700 }}>
+            ⏱ {bekleyenSaat(lead)} saattir aranmadı
           </span>
         )}
         {lead.sorumlu && (

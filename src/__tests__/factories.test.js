@@ -20,6 +20,8 @@ import {
   GUNLER,
 } from './factories/programFactory';
 
+import { makeLead } from './factories';
+
 // ─────────────────────────────────────────────────────────────────────────────
 // userFactory
 // ─────────────────────────────────────────────────────────────────────────────
@@ -135,5 +137,24 @@ describe('programFactory — tamamlandiIsaretle', () => {
     const p = programBuild();
     tamamlandiIsaretle(p, ['pazartesi_0']);
     expect(p.tamamlandi['pazartesi_0']).toBeUndefined();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// leadFactory
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('leadFactory — makeLead', () => {
+  it("geçerli varsayılan CRM lead'i üretir", () => {
+    const l = makeLead();
+    expect(l.kademe).toBe('Arandı');
+    expect(l.durum).toBe('Aktif');
+    expect(l.telefon).toMatch(/^05\d{9}$/);
+    expect(l.olusturmaTarihi).toBeInstanceOf(Date);
+  });
+
+  it('override uygulanır, diğer alanlar korunur', () => {
+    const l = makeLead({ kademe: 'Yeni Talep', kanal: 'web' });
+    expect(l).toMatchObject({ kademe: 'Yeni Talep', kanal: 'web', adSoyad: 'Test Veli' });
   });
 });
