@@ -17,8 +17,26 @@ describe('Fonksiyon ve Kural Yayını iş akışı', () => {
     expect(yml).not.toMatch(/^\s*(push|pull_request|pull_request_target|schedule):/m);
   });
 
-  it('yalnızca main dalındaki kodu yayınlar', () => {
-    expect(yml).toContain("if: github.ref == 'refs/heads/main'");
+  const yayinIsi = yml.split(/\n {2}yayin:\n/)[1]?.split(/\n {2}kural-derleme-testi:\n/)[0] ?? '';
+  const derlemeIsi = yml.split(/\n {2}kural-derleme-testi:\n/)[1] ?? '';
+
+  it('yalnızca main dalındaki kodu yayınlar (derleme testi modunda yayın işi çalışmaz)', () => {
+    expect(yayinIsi).toContain(
+      "if: github.ref == 'refs/heads/main' && inputs.hedef != 'kural-derleme-testi'"
+    );
+  });
+
+  it('kural derleme testi hiçbir şey yayınlamaz ve oluşturduğu ruleset’i siler', () => {
+    expect(derlemeIsi).toContain("if: inputs.hedef == 'kural-derleme-testi'");
+    expect(derlemeIsi).toContain('firebaserules.googleapis.com/v1/projects/kocpaneli/rulesets');
+    expect(derlemeIsi).toContain('-X DELETE');
+    expect(derlemeIsi).not.toContain('firebase-tools');
+    expect(derlemeIsi).not.toContain('/releases');
+  });
+
+  it('yetki kontrolü fonksiyon yayınının gerektirdiği Extensions ve veritabanı izinlerini de sorar', () => {
+    expect(yml).toContain('firebaseextensions.instances.list');
+    expect(yml).toContain('datastore.databases.getMetadata');
   });
 
   it('lead hedefi Firestore kurallarını ve üç lead fonksiyonunu yayınlar', () => {
