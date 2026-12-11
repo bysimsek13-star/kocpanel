@@ -18,7 +18,7 @@ function bildirimAlicilari(kullanicilar) {
 
 // Push bildirimi kilit ekranında görünebilir → telefon/e-posta YAZILMAZ
 function leadBildirimIcerigi(basvuru, tekrar) {
-  const isim = (basvuru && basvuru.veliAdi) || 'Bir veli';
+  const isim = (basvuru && (basvuru.veliAdi || basvuru.ogrenciAdi)) || 'Bir veli';
   const parcalar = [SEGMENT_ADI[basvuru && basvuru.segment], PAKET_ADI[basvuru && basvuru.paket]]
     .filter(Boolean)
     .join(' · ');

@@ -10,9 +10,11 @@ ve kocpanel CRM'inin bunları nasıl okuduğunu tanımlar. Web sitesi reposundak
 ## 1. Akış
 
 ```
-Veli /tanisma formunu doldurur
-  → Web sunucusu (Next.js Route Handler, Admin SDK)
-      - App Check + honeypot + hız sınırı (IP ve telefon) + zod doğrulama
+Veli tanışma formunu doldurur (eski site: elsway.com.tr ana sayfa; yeni site: /tanisma)
+  → CF tanismaFormu (HTTP POST, europe-west1) — functions/tanisma.js
+      - CORS: yalnızca elsway.com.tr, www., elsway.web.app, elsway.firebaseapp.com
+      - honeypot (`website`) + IP özeti başına saatte 5 istek + alan doğrulaması
+      - zorunlu onaylar: kvkk, acikRiza, veliOnayi
       - Aynı telefonla son 30 günde lead var mı?
           hayır → leads/{yeniId} oluştur + leads/{id}/basvurular/{bid} (tekrar: false)
           evet  → mevcut lead'i güncelle + basvurular/{bid} (tekrar: true)
@@ -24,7 +26,7 @@ Veli /tanisma formunu doldurur
 ```
 
 İstemci (tarayıcı) `leads` koleksiyonuna **hiçbir koşulda** yazamaz veya okuyamaz.
-Yazma yalnızca web sunucusunun servis hesabıyla (Admin SDK) yapılır; okuma yalnızca
+Yazma yalnızca `tanismaFormu` Cloud Function'ı tarafından (Admin SDK) yapılır; okuma yalnızca
 kocpanel'deki `admin` ve `finans` rolleri içindir (`firestore.rules`).
 
 ---
@@ -35,13 +37,13 @@ CRM'in elle girilen lead'lerle aynı alanları kullanır; web'e özgü bilgiler 
 
 | Alan | Tip | Web formunda değer | Not |
 |---|---|---|---|
-| `adSoyad` | string | Veli adı soyadı | CRM listesinde görünen isim |
+| `adSoyad` | string | Başvuranın adı soyadı (veli veya öğrenci) | CRM listesinde görünen isim |
 | `telefon` | string | `05XXXXXXXXX` (11 hane, normalize) | Mükerrer kontrolün anahtarı |
 | `email` | string \| null | Opsiyonel | |
-| `basvuran` | `'Veli'` | Sabit | CRM `BASVURAN_TIPLERI` |
-| `ogrenciAdi` | string | Öğrenci adı | |
+| `basvuran` | `'Veli' \| 'Öğrenci'` | Formda seçilir | CRM `BASVURAN_TIPLERI` |
+| `ogrenciAdi` | string \| null | Başvuran öğrenciyse adı | |
 | `sinif` | string | CRM `SINIFLAR` değerlerinden biri | `8. Sınıf`, `11. Sınıf`, `12. Sınıf`, `Mezun` … |
-| `sinavTipi` | string | `LGS` / `Maarif` / `Bilinmiyor` (YKS'de alan bilinmiyorsa) | CRM `SINAV_TIPLERI` |
+| `sinavTipi` | string | 7–8. sınıf `LGS`, 9–10. sınıf `Maarif`, 11/12/Mezun `Bilinmiyor` (YKS alanı formda sorulmuyor) | CRM `SINAV_TIPLERI` |
 | `kaynak` | string | `Armut` / `Instagram` / `Web Sitesi` | `utm_source` ve referrer'dan türetilir |
 | `kanal` | `'web'` | Sabit | Elle girilenlerde alan yok. Bildirim ve etiket buna bakar |
 | `kademe` | string | `'Yeni Talep'` | Bkz. §4 |
@@ -134,3 +136,23 @@ Yeni Talep → Arandı → Tanışma Planlandı → Tanışma Yapıldı → Tekl
 - Tip: `yeni_lead` veya `lead_tekrar`; `route: '/crm'`; `entityId: leadId`.
 - Alıcılar: `rol` `admin` veya `finans` olan ve `aktif !== false` kullanıcılar.
 - Push metni yalnızca veli adı + segment + paket içerir (kilit ekranında telefon/e-posta görünmez).
+
+## 8. `tanismaFormu` istek sözleşmesi
+
+`POST https://europe-west1-kocpaneli.cloudfunctions.net/tanismaFormu`, `Content-Type: application/json`
+
+| Alan | Zorunlu | Not |
+|---|---|---|
+| `isim` | ✓ | 3–100 karakter |
+| `telefon` | ✓ | TR cep; `0555…`, `555…`, `+90 555…` kabul edilir |
+| `email` | | |
+| `sinif` | ✓ | `7. Sınıf` … `12. Sınıf`, `Mezun` (sonuna `— LGS` vb. eklenebilir) |
+| `basvuran` | ✓ | `Veli` veya `Öğrenci` |
+| `kvkk`, `acikRiza`, `veliOnayi` | ✓ | `true` veya `"on"` (HTML checkbox) |
+| `mesaj`, `uygunZaman` | | serbest metin |
+| `segment`, `paket`, `kod` | | URL'den (`?paket=aslan&segment=yks&kod=...`) |
+| `utm_source` … `utm_content`, `sayfa`, `referrer` | | kaynak takibi |
+| `metinSurumu` | | onaylanan metinlerin sürümü |
+| `website` | | **honeypot** — gerçek kullanıcıda boş kalır; doluysa kayıt yazılmaz |
+
+Yanıtlar: `200 {ok:true}` · `400 {hata}` (kullanıcıya gösterilebilir Türkçe mesaj) · `405` · `429 {hata}` · `500 {hata}`.

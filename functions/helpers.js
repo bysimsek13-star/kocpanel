@@ -111,13 +111,14 @@ async function ogrencisiniDogrula(kocUid, ogrenciUid) {
 // ─── Rate Limiting ────────────────────────────────────────────────────────────
 const RATE_LIMIT_KOLEKSIYON = 'rateLimits';
 
-async function rateLimitKontrol(uid, aksiyon, maxIstek = 10, pencereSaniye = 60) {
+// db parametresi testler için; verilmezse varsayılan Firestore kullanılır
+async function rateLimitKontrol(uid, aksiyon, maxIstek = 10, pencereSaniye = 60, db = getDb()) {
   const simdi = Date.now();
   const pencereBaslangic = simdi - pencereSaniye * 1000;
   const key = `${uid}_${aksiyon}`;
-  const ref = getDb().collection(RATE_LIMIT_KOLEKSIYON).doc(key);
+  const ref = db.collection(RATE_LIMIT_KOLEKSIYON).doc(key);
 
-  return getDb().runTransaction(async (tx) => {
+  return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const veri = snap.exists ? snap.data() : { istekler: [] };
 
