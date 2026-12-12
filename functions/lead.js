@@ -1,9 +1,11 @@
 /**
  * lead.js — Web sitesinden gelen tanışma talepleri (leads)
  *
- * leadBasvuruBildirim  — leads/{id}/basvurular/{bid} oluşunca admin+finans'a bildirim
- * leadSaklamaTemizligi — gece: kaybedilmiş eski lead'leri anonimleştir
- *                        (featureFlags/leadSaklama.aktif === true değilse hiçbir şey yapmaz)
+ * leadBasvuruBildirim  — leads/{id}/basvurular/{bid} oluşunca info@elsway.com.tr'ye e-posta
+ *                        (mail koleksiyonu → "Trigger Email" uzantısı) + admin/finans'a bildirim
+ * leadSaklamaTemizligi — gece: gönderilmiş e-posta kuyruğunu (mail, 30 günden eski) siler;
+ *                        kaybedilmiş eski lead'leri anonimleştirir
+ *                        (anonimleştirme featureFlags/leadSaklama.aktif === true değilse yapılmaz)
  *
  * Lead ve başvuru kayıtlarını web sitesinin sunucusu (Admin SDK) yazar;
  * şema: docs/lead-veri-modeli.md
@@ -20,6 +22,7 @@ const {
   anonimlestirilecekMi,
   anonimYama,
 } = require('./leadUtils');
+const { leadEpostaVerisi } = require('./leadEposta');
 
 let _db;
 function getDb() {
@@ -27,15 +30,20 @@ function getDb() {
   return _db;
 }
 
-// Yeni başvuru → aktif admin/finans kullanıcılarına bildirim kaydı
-async function leadBasvuruBildirimIsle(db, basvuru, params) {
+// Yeni başvuru → info@elsway.com.tr'ye e-posta + aktif admin/finans kullanıcılarına bildirim.
+// Dönen sayı: yazılan uygulama içi bildirim sayısı.
+async function leadBasvuruBildirimIsle(db, basvuru, params, simdi = new Date()) {
   if (!basvuru) return 0;
   const kulSnap = await db.collection('kullanicilar').where('rol', 'in', BILDIRIM_ROLLERI).get();
   const alicilar = bildirimAlicilari(kulSnap.docs.map(d => ({ id: d.id, ...d.data() })));
-  if (!alicilar.length) return 0;
 
   const icerik = leadBildirimIcerigi(basvuru, basvuru.tekrar === true);
   const batch = db.batch();
+  batch.set(db.collection('mail').doc(), {
+    ...leadEpostaVerisi(basvuru, simdi),
+    olusturma: FieldValue.serverTimestamp(),
+    meta: { leadId: params.leadId, basvuruId: params.basvuruId },
+  });
   alicilar.forEach(a => {
     batch.set(db.collection('bildirimler').doc(), {
       aliciId: a.id,
@@ -53,6 +61,19 @@ async function leadBasvuruBildirimIsle(db, basvuru, params) {
   });
   await batch.commit();
   return alicilar.length;
+}
+
+const MAIL_SAKLAMA_GUN = 30;
+
+// E-posta kuyruğu belgeleri kişisel veri taşır; gönderildikten 30 gün sonra silinir
+async function mailKuyruguTemizle(db, simdi) {
+  const sinir = new Date(simdi.getTime() - MAIL_SAKLAMA_GUN * 86400000);
+  const snap = await db.collection('mail').where('olusturma', '<', sinir).limit(400).get();
+  if (snap.empty) return 0;
+  const batch = db.batch();
+  snap.docs.forEach(d => batch.delete(d.ref));
+  await batch.commit();
+  return snap.size;
 }
 
 // Bayrak açıksa kaybedilmiş eski lead'leri anonimleştirir; işlenen sayıyı döner
@@ -80,6 +101,7 @@ async function leadSaklamaIsle(db, simdi) {
 
 exports.leadBasvuruBildirimIsle = leadBasvuruBildirimIsle;
 exports.leadSaklamaIsle = leadSaklamaIsle;
+exports.mailKuyruguTemizle = mailKuyruguTemizle;
 
 exports.leadBasvuruBildirim = onDocumentCreated(
   { document: 'leads/{leadId}/basvurular/{basvuruId}', region: 'europe-west1' },
@@ -88,5 +110,9 @@ exports.leadBasvuruBildirim = onDocumentCreated(
 
 exports.leadSaklamaTemizligi = onSchedule(
   { schedule: '30 4 * * *', timeZone: 'Europe/Istanbul', region: 'europe-west1' },
-  () => leadSaklamaIsle(getDb(), new Date())
+  async () => {
+    const simdi = new Date();
+    await mailKuyruguTemizle(getDb(), simdi);
+    return leadSaklamaIsle(getDb(), simdi);
+  }
 );

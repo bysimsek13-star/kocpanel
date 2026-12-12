@@ -19,6 +19,9 @@ Veli tanışma formunu doldurur (eski site: elsway.com.tr ana sayfa; yeni site: 
           hayır → leads/{yeniId} oluştur + leads/{id}/basvurular/{bid} (tekrar: false)
           evet  → mevcut lead'i güncelle + basvurular/{bid} (tekrar: true)
   → CF leadBasvuruBildirim (basvurular onCreate)
+      - info@elsway.com.tr'ye e-posta: `mail` koleksiyonuna belge yazılır, Firebase
+        "Trigger Email from Firestore" uzantısı SMTP ile gönderir (functions/leadEposta.js).
+        Yanıt adresi başvuranın e-postası. Kuyruk belgeleri 30 gün sonra gece silinir.
       - aktif admin + finans kullanıcılarına `bildirimler` kaydı
       - bildirimPushGonder push'u gönderir (telefon/e-posta push'a yazılmaz)
   → CRM'de lead "Yeni Talep" aşamasında, "🌐 Web formu" etiketiyle görünür
