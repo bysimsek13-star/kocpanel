@@ -22,9 +22,15 @@ function leadBildirimIcerigi(basvuru, tekrar) {
   const parcalar = [SEGMENT_ADI[basvuru && basvuru.segment], PAKET_ADI[basvuru && basvuru.paket]]
     .filter(Boolean)
     .join(' · ');
+  const burs = basvuru && basvuru.basvuruTuru === 'burs';
+  const baslik = burs
+    ? 'Yeni Elsa Bursu başvurusu'
+    : tekrar
+      ? 'Tekrar tanışma talebi'
+      : 'Yeni tanışma talebi';
   return {
-    tip: tekrar ? 'lead_tekrar' : 'yeni_lead',
-    baslik: tekrar ? 'Tekrar tanışma talebi' : 'Yeni tanışma talebi',
+    tip: burs ? 'burs_basvurusu' : tekrar ? 'lead_tekrar' : 'yeni_lead',
+    baslik,
     mesaj: parcalar ? `${isim} — ${parcalar}` : isim,
     route: '/crm',
   };
