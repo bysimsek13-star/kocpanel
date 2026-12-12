@@ -305,3 +305,85 @@ describe('rateLimitKontrol (enjekte edilen db)', () => {
     expect(tx.set).not.toHaveBeenCalled();
   });
 });
+
+describe('Elsa Bursu ve İYS (tanismaDogrula)', () => {
+  it('İYS onayı isteğe bağlıdır; verilince kaydedilir', () => {
+    expect(tanismaDogrula(gecerliGovde()).veri.ticariIleti).toBe(false);
+    expect(tanismaDogrula(gecerliGovde({ iys: 'on' })).veri.ticariIleti).toBe(true);
+  });
+
+  it('İYS onayı başvuru onaylarına ve lead köküne yazılır', () => {
+    const v = tanismaDogrula(gecerliGovde({ iys: true })).veri;
+    expect(basvuruVerisi(v, false).onaylar.ticariIleti).toBe(true);
+    expect(yeniLeadVerisi(v).ticariIletiOnayi).toBe(true);
+  });
+
+  it('burs başvurusu gerekçe olmadan reddedilir', () => {
+    expect(tanismaDogrula(gecerliGovde({ tur: 'burs', bursGerekce: 'kısa' })).hata).toMatch(/açıklama/);
+  });
+
+  it('burs başvurusu burs alanlarını taşır, paket alınmaz', () => {
+    const v = tanismaDogrula(
+      gecerliGovde({
+        tur: 'burs',
+        paket: 'aslan',
+        bursSehir: 'Van',
+        bursOkul: 'Anadolu Lisesi',
+        bursGerekce: 'Ailemizin koçluk ücretini karşılama imkânı şu an yok, destek istiyoruz.',
+      })
+    ).veri;
+    expect(v.tur).toBe('burs');
+    expect(v.paket).toBeNull();
+    expect(basvuruVerisi(v, false).burs).toEqual({
+      sehir: 'Van',
+      okul: 'Anadolu Lisesi',
+      gerekce: 'Ailemizin koçluk ücretini karşılama imkânı şu an yok, destek istiyoruz.',
+    });
+    expect(yeniLeadVerisi(v).web.basvuruTuru).toBe('burs');
+  });
+
+  it('burs bildirimi kendi başlığıyla gelir', () => {
+    expect(leadBildirimIcerigi({ basvuruTuru: 'burs', veliAdi: 'Ayşe' }, false)).toMatchObject({
+      tip: 'burs_basvurusu',
+      baslik: 'Yeni Elsa Bursu başvurusu',
+    });
+  });
+});
+
+describe('tanismaFormuIsle — App Check', () => {
+  const gecerli = vi.fn().mockResolvedValue({});
+  const gecersiz = vi.fn().mockRejectedValue(new Error('geçersiz'));
+  const yeniSite = (jeton) => ({
+    'x-forwarded-for': '1.2.3.4',
+    origin: 'https://elsway.com.tr',
+    ...(jeton ? { 'x-firebase-appcheck': jeton } : {}),
+  });
+
+  it('yeni siteden jetonsuz istek → 401, yazılmaz', async () => {
+    const { db, batch } = sahteDb();
+    const r = await tanismaFormuIsle(db, istek(gecerliGovde(), { headers: yeniSite() }), SIMDI, gecerli);
+    expect(r.durum).toBe(401);
+    expect(batch.commit).not.toHaveBeenCalled();
+  });
+
+  it('yeni siteden geçersiz jeton → 401', async () => {
+    const { db } = sahteDb();
+    const r = await tanismaFormuIsle(db, istek(gecerliGovde(), { headers: yeniSite('j') }), SIMDI, gecersiz);
+    expect(r.durum).toBe(401);
+  });
+
+  it('yeni siteden geçerli jeton → kayıt, durum başvuruya yazılır', async () => {
+    const { db, batch } = sahteDb();
+    const r = await tanismaFormuIsle(db, istek(gecerliGovde(), { headers: yeniSite('j') }), SIMDI, gecerli);
+    expect(r.durum).toBe(200);
+    expect(batch.set.mock.calls[1][1].appCheck).toBe('gecerli');
+  });
+
+  it('eski siteden jetonsuz istek kabul edilir, "yok" olarak kaydedilir', async () => {
+    const { db, batch } = sahteDb();
+    const headers = { 'x-forwarded-for': '1.2.3.4', origin: 'https://elsway.web.app' };
+    const r = await tanismaFormuIsle(db, istek(gecerliGovde(), { headers }), SIMDI, gecerli);
+    expect(r.durum).toBe(200);
+    expect(batch.set.mock.calls[1][1].appCheck).toBe('yok');
+  });
+});

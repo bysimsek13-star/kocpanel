@@ -3,6 +3,9 @@
  *
  * tanismaFormu (HTTP POST, JSON) — elsway.com.tr formundan gelen talebi CRM'e yazar:
  *   - honeypot + IP başına hız sınırı + alan doğrulaması + zorunlu onaylar
+ *   - App Check: yeni siteden (elsway.com.tr) gelen istekte geçerli jeton zorunlu;
+ *     eski site (elsway.web.app) jeton göndermez, onda yalnızca kaydedilir
+ *   - tur: 'tanisma' (varsayılan) veya 'burs' (Elsa Bursu başvurusu)
  *   - aynı telefonla son 30 günde lead varsa ona eklenir, yoksa yeni lead açılır
  *   - her gönderim leads/{id}/basvurular altına yazılır → leadBasvuruBildirim tetiklenir
  * Şema: docs/lead-veri-modeli.md
@@ -11,6 +14,7 @@
 const crypto = require('crypto');
 const { onRequest } = require('firebase-functions/v2/https');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getAppCheck } = require('firebase-admin/app-check');
 const { rateLimitKontrol } = require('./helpers');
 const {
   tanismaDogrula,
@@ -25,8 +29,18 @@ const IZINLI_KAYNAKLAR = [
   'https://www.elsway.com.tr',
   'https://elsway.web.app',
   'https://elsway.firebaseapp.com',
+  // App Hosting önizleme adresi (backend: elsway-web, bölge: europe-west4)
+  'https://elsway-web--kocpaneli.europe-west4.hosted.app',
+];
+// Bu kaynaklardan gelen isteklerde App Check jetonu zorunlu (yeni site)
+const APP_CHECK_ZORUNLU_KAYNAKLAR = [
+  'https://elsway.com.tr',
+  'https://www.elsway.com.tr',
+  'https://elsway-web--kocpaneli.europe-west4.hosted.app',
 ];
 const SAATLIK_LIMIT = 5;
+
+const varsayilanDogrula = jeton => getAppCheck().verifyToken(jeton);
 
 let _db;
 function getDb() {
@@ -43,11 +57,36 @@ function ipOzeti(req) {
 }
 
 /**
+ * App Check jetonunu doğrular → 'gecerli' | 'gecersiz' | 'yok'
+ * dogrula: (jeton) => Promise (testte enjekte edilir)
+ */
+async function appCheckDurumu(req, dogrula) {
+  const jeton = req.headers && req.headers['x-firebase-appcheck'];
+  if (!jeton) return 'yok';
+  try {
+    await dogrula(String(jeton));
+    return 'gecerli';
+  } catch {
+    return 'gecersiz';
+  }
+}
+
+function appCheckZorunlu(req) {
+  const kaynak = (req.headers && req.headers.origin) || '';
+  return APP_CHECK_ZORUNLU_KAYNAKLAR.includes(kaynak);
+}
+
+/**
  * Asıl iş mantığı — db ve zaman dışarıdan verilir (test edilebilir).
  * Dönüş: { durum: HTTP kodu, govde: JSON }
  */
-async function tanismaFormuIsle(db, req, simdi = new Date()) {
+async function tanismaFormuIsle(db, req, simdi = new Date(), dogrula = varsayilanDogrula) {
   if (req.method !== 'POST') return { durum: 405, govde: { hata: 'Yalnızca POST.' } };
+
+  const appCheck = await appCheckDurumu(req, dogrula);
+  if (appCheck !== 'gecerli' && appCheckZorunlu(req)) {
+    return { durum: 401, govde: { hata: 'Doğrulama başarısız. Sayfayı yenileyip tekrar deneyin.' } };
+  }
 
   const sonuc = tanismaDogrula(req.body);
   // Bot'a başarı görünümü ver, hiçbir şey yazma
@@ -95,6 +134,7 @@ async function tanismaFormuIsle(db, req, simdi = new Date()) {
   }
   batch.set(leadRef.collection('basvurular').doc(), {
     ...basvuruVerisi(v, !!mevcut),
+    appCheck,
     olusturma: ts,
     onayZamani: ts,
   });
@@ -104,6 +144,7 @@ async function tanismaFormuIsle(db, req, simdi = new Date()) {
 }
 
 exports.tanismaFormuIsle = tanismaFormuIsle;
+exports.appCheckDurumu = appCheckDurumu;
 
 exports.tanismaFormu = onRequest(
   { region: 'europe-west1', cors: IZINLI_KAYNAKLAR, maxInstances: 5 },

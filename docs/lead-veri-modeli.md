@@ -42,6 +42,7 @@ CRM'in elle girilen lead'lerle aynı alanları kullanır; web'e özgü bilgiler 
 | `email` | string \| null | Opsiyonel | |
 | `basvuran` | `'Veli' \| 'Öğrenci'` | Formda seçilir | CRM `BASVURAN_TIPLERI` |
 | `ogrenciAdi` | string \| null | Başvuran öğrenciyse adı; veli dolduruysa formdaki öğrenci adı (eski formda yoksa `null`) | Mükerrer başvuruda boşsa doldurulur |
+| `ticariIletiOnayi` | bool | Son başvurudaki ticari elektronik ileti (İYS) onayı; isteğe bağlı | |
 | `sinif` | string | CRM `SINIFLAR` değerlerinden biri | `8. Sınıf`, `11. Sınıf`, `12. Sınıf`, `Mezun` … |
 | `sinavTipi` | string | 7–8. sınıf `LGS`, 9–10. sınıf `Maarif`, 11/12/Mezun `Bilinmiyor` (YKS alanı formda sorulmuyor) | CRM `SINAV_TIPLERI` |
 | `kaynak` | string | `Armut` / `Instagram` / `Web Sitesi` | `utm_source` ve referrer'dan türetilir |
@@ -67,6 +68,7 @@ CRM'in elle girilen lead'lerle aynı alanları kullanır; web'e özgü bilgiler 
 | `utm` | map | `source`, `medium`, `campaign`, `term`, `content` (yoksa alan yok) |
 | `landingPage` | string | İlk girilen sayfa yolu |
 | `referrer` | string \| null | `document.referrer` alan adı |
+| `basvuruTuru` | string | `tanisma` veya `burs` (Elsa Bursu) |
 | `basvuruSayisi` | number | Bu lead'e bağlı toplam web başvurusu |
 
 ---
@@ -82,7 +84,10 @@ web sunucusu; okuma admin/finans. Bu dokümanın oluşması bildirimi tetikler.
 | `segment`, `paket`, `uygunZaman`, `not`, `indirimKodu`, `utm`, `landingPage`, `referrer` | | `web` ile aynı anlam |
 | `tekrar` | bool | 30 gün içinde aynı telefonla ikinci+ başvuru mu |
 | `onaylar` | map | **KVKK ispatı** — aşağıda |
+| `burs` | map \| null | Burs başvurusunda `{ sehir, okul, gerekce }`; tanışmada `null`. Özel nitelikli veri istenmez |
+| `appCheck` | string | `gecerli` · `gecersiz` · `yok` (eski site jeton göndermez) |
 | `olusturma` | Timestamp | |
+| `onayZamani` | Timestamp | Onayların verildiği sunucu zamanı |
 
 ### `onaylar`
 
@@ -91,8 +96,8 @@ web sunucusu; okuma admin/finans. Bu dokümanın oluşması bildirimi tetikler.
 | `kvkkAydinlatma` | `true` | Aydınlatma metnini okudum |
 | `acikRizaIletisim` | `true` | İletişim için açık rıza |
 | `veliBeyani` | `true` | 18 yaş altı öğrenci için veli onayı beyanı |
+| `ticariIleti` | bool | Ticari elektronik ileti (İYS) onayı; isteğe bağlı |
 | `metinSurumu` | string | Onaylanan metinlerin sürümü (ör. `2026-12-kvkk-v1`) |
-| `zaman` | Timestamp | Sunucu zamanı |
 
 Üç onay da `true` değilse sunucu kaydı reddeder. Formda kutular önceden işaretli değildir.
 IP adresi saklanmaz (veri minimizasyonu); hız sınırı için yalnızca IP'nin tuzlu özeti
@@ -154,6 +159,11 @@ Yeni Talep → Arandı → Tanışma Planlandı → Tanışma Yapıldı → Tekl
 | `segment`, `paket`, `kod` | | URL'den (`?paket=aslan&segment=yks&kod=...`) |
 | `utm_source` … `utm_content`, `sayfa`, `referrer` | | kaynak takibi |
 | `metinSurumu` | | onaylanan metinlerin sürümü |
+| `iys` | | ticari elektronik ileti onayı (isteğe bağlı) |
+| `tur` | | `tanisma` (varsayılan) veya `burs` |
+| `bursGerekce` | burs için ✓ | en az 30 karakter; `bursSehir`, `bursOkul` isteğe bağlı |
 | `website` | | **honeypot** — gerçek kullanıcıda boş kalır; doluysa kayıt yazılmaz |
 
-Yanıtlar: `200 {ok:true}` · `400 {hata}` (kullanıcıya gösterilebilir Türkçe mesaj) · `405` · `429 {hata}` · `500 {hata}`.
+Başlık: `X-Firebase-AppCheck` — elsway.com.tr ve önizleme adresinden gelen isteklerde zorunlu.
+
+Yanıtlar: `200 {ok:true}` · `400 {hata}` (kullanıcıya gösterilebilir Türkçe mesaj) · `401 {hata}` (App Check) · `405` · `429 {hata}` · `500 {hata}`.
