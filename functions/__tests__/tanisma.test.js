@@ -156,6 +156,21 @@ describe('lead ve başvuru verisi', () => {
     expect(Object.values(b).includes(undefined)).toBe(false);
     expect(b).not.toHaveProperty('basvuruSayisi');
   });
+  it('veli dolduruyorsa öğrenci adı ayrı alandan gelir; eski formda alan yoksa null', () => {
+    const { veri: yeni } = tanismaDogrula(gecerliGovde({ ogrenciAdi: '  Can <b>Yılmaz</b> ' }));
+    expect(yeni.ogrenciAdi).toBe('Can bYılmaz/b');
+    expect(yeniLeadVerisi(yeni).ogrenciAdi).toBe('Can bYılmaz/b');
+    expect(basvuruVerisi(yeni, false).ogrenciAdi).toBe('Can bYılmaz/b');
+    expect(tanismaDogrula(gecerliGovde()).veri.ogrenciAdi).toBeNull();
+    expect(tanismaDogrula(gecerliGovde({ ogrenciAdi: 'x'.repeat(150) })).veri.ogrenciAdi).toHaveLength(100);
+  });
+  it('öğrenci dolduruyorsa öğrenci adı başvuranın adıdır, ayrı alan yok sayılır', () => {
+    const { veri: ogr } = tanismaDogrula(
+      gecerliGovde({ basvuran: 'Öğrenci', isim: 'Can Demir', ogrenciAdi: 'Başka' })
+    );
+    expect(ogr.ogrenciAdi).toBe('Can Demir');
+    expect(yeniLeadVerisi(ogr).ogrenciAdi).toBe('Can Demir');
+  });
   it('öğrenci başvurusunda bildirim öğrencinin adını kullanır', () => {
     const { veri: ogr } = tanismaDogrula(gecerliGovde({ basvuran: 'Öğrenci', isim: 'Can Demir' }));
     expect(leadBildirimIcerigi(basvuruVerisi(ogr, false), false).mesaj).toMatch(/^Can Demir/);
@@ -238,6 +253,17 @@ describe('tanismaFormuIsle', () => {
     expect(guncelleme.web.basvuruSayisi).toBe(3);
     expect(batch.set).toHaveBeenCalledTimes(1);
     expect(batch.set.mock.calls[0][1].tekrar).toBe(true);
+  });
+
+  it('mükerrer başvuruda öğrenci adı yalnızca lead\'de yoksa eklenir', async () => {
+    const lead = { telefon: '05551234567', olusturmaTarihi: gunOnce(2), web: { basvuruSayisi: 1 } };
+    const bos = sahteDb({ leadler: [{ id: 'L2', ...lead, ogrenciAdi: null }] });
+    await tanismaFormuIsle(bos.db, istek(gecerliGovde({ ogrenciAdi: 'Can' })), SIMDI);
+    expect(bos.batch.update.mock.calls[0][1].ogrenciAdi).toBe('Can');
+
+    const dolu = sahteDb({ leadler: [{ id: 'L3', ...lead, ogrenciAdi: 'Elif' }] });
+    await tanismaFormuIsle(dolu.db, istek(gecerliGovde({ ogrenciAdi: 'Can' })), SIMDI);
+    expect(dolu.batch.update.mock.calls[0][1]).not.toHaveProperty('ogrenciAdi');
   });
 });
 

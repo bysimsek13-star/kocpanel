@@ -82,6 +82,7 @@ async function tanismaFormuIsle(db, req, simdi = new Date()) {
       sonAktiviteTarihi: ts,
     };
     if (mevcut.kademe === 'Kaybedildi') guncelleme.kademe = 'Yeni Talep';
+    if (v.ogrenciAdi && !mevcut.ogrenciAdi) guncelleme.ogrenciAdi = v.ogrenciAdi;
     batch.update(leadRef, guncelleme);
   } else {
     leadRef = db.collection('leads').doc();

@@ -75,6 +75,8 @@ function tanismaDogrula(govde) {
 
   const basvuran = g.basvuran === 'Öğrenci' ? 'Öğrenci' : g.basvuran === 'Veli' ? 'Veli' : '';
   if (!basvuran) return { hata: 'Veli mi öğrenci mi olduğunuzu seçin.' };
+  // Veli dolduruyorsa öğrenci adı ayrı alandan gelir (yeni site); eski formda yoksa null
+  const ogrenciAdi = basvuran === 'Öğrenci' ? isim : temiz(g.ogrenciAdi, 100) || null;
 
   if (!onayVerildi(g.kvkk) || !onayVerildi(g.acikRiza) || !onayVerildi(g.veliOnayi)) {
     return { hata: 'Lütfen zorunlu onay kutularını işaretleyin.' };
@@ -91,6 +93,7 @@ function tanismaDogrula(govde) {
     veri: {
       isim,
       basvuran,
+      ogrenciAdi,
       telefon,
       email: email || null,
       ...sinifBilgi,
@@ -153,7 +156,7 @@ function yeniLeadVerisi(v) {
     telefon: v.telefon,
     email: v.email,
     basvuran: v.basvuran,
-    ogrenciAdi: v.basvuran === 'Öğrenci' ? v.isim : null,
+    ogrenciAdi: v.ogrenciAdi,
     sinif: v.sinif,
     sinavTipi: v.sinavTipi,
     kaynak: v.kaynak,
@@ -171,7 +174,7 @@ function yeniLeadVerisi(v) {
 function basvuruVerisi(v, tekrar) {
   return {
     veliAdi: v.basvuran === 'Veli' ? v.isim : null,
-    ogrenciAdi: v.basvuran === 'Öğrenci' ? v.isim : null,
+    ogrenciAdi: v.ogrenciAdi,
     basvuran: v.basvuran,
     telefon: v.telefon,
     email: v.email,

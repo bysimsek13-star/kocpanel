@@ -41,7 +41,7 @@ CRM'in elle girilen lead'lerle aynı alanları kullanır; web'e özgü bilgiler 
 | `telefon` | string | `05XXXXXXXXX` (11 hane, normalize) | Mükerrer kontrolün anahtarı |
 | `email` | string \| null | Opsiyonel | |
 | `basvuran` | `'Veli' \| 'Öğrenci'` | Formda seçilir | CRM `BASVURAN_TIPLERI` |
-| `ogrenciAdi` | string \| null | Başvuran öğrenciyse adı | |
+| `ogrenciAdi` | string \| null | Başvuran öğrenciyse adı; veli dolduruysa formdaki öğrenci adı (eski formda yoksa `null`) | Mükerrer başvuruda boşsa doldurulur |
 | `sinif` | string | CRM `SINIFLAR` değerlerinden biri | `8. Sınıf`, `11. Sınıf`, `12. Sınıf`, `Mezun` … |
 | `sinavTipi` | string | 7–8. sınıf `LGS`, 9–10. sınıf `Maarif`, 11/12/Mezun `Bilinmiyor` (YKS alanı formda sorulmuyor) | CRM `SINAV_TIPLERI` |
 | `kaynak` | string | `Armut` / `Instagram` / `Web Sitesi` | `utm_source` ve referrer'dan türetilir |
@@ -148,6 +148,7 @@ Yeni Talep → Arandı → Tanışma Planlandı → Tanışma Yapıldı → Tekl
 | `email` | | |
 | `sinif` | ✓ | `7. Sınıf` … `12. Sınıf`, `Mezun` (sonuna `— LGS` vb. eklenebilir) |
 | `basvuran` | ✓ | `Veli` veya `Öğrenci` |
+| `ogrenciAdi` | | Veli dolduruyorsa öğrencinin adı (en fazla 100 karakter); öğrenci dolduruyorsa yok sayılır |
 | `kvkk`, `acikRiza`, `veliOnayi` | ✓ | `true` veya `"on"` (HTML checkbox) |
 | `mesaj`, `uygunZaman` | | serbest metin |
 | `segment`, `paket`, `kod` | | URL'den (`?paket=aslan&segment=yks&kod=...`) |

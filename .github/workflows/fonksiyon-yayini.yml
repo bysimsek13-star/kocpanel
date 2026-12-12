@@ -3,17 +3,21 @@ name: Fonksiyon ve Kural Yayını
 # Elle tetiklenir: Actions → "Fonksiyon ve Kural Yayını" → Run workflow.
 # deploy.yml yalnızca hosting'i yayınlar; Cloud Functions ve Firestore kuralları buradan yayınlanır.
 # Servis hesabında yetki eksikse "Yetki kontrolü" adımı hangi izinlerin eksik olduğunu yazar.
+# kural-derleme-testi: hiçbir şey yayınlamaz; firestore.rules'u Firebase'in gerçek derleyicisinde
+# derler ve oluşan ruleset'i siler. Herhangi bir dalda çalışır — kural değişikliğini PR
+# birleştirilmeden önce denemek için (emülatör üretimdeki karmaşıklık sınırını uygulamaz).
 
 on:
   workflow_dispatch:
     inputs:
       hedef:
-        description: 'Ne yayınlansın? lead = Firestore kuralları + tanismaFormu, leadBasvuruBildirim, leadSaklamaTemizligi'
+        description: 'Ne yayınlansın? lead = Firestore kuralları + tanismaFormu, leadBasvuruBildirim, leadSaklamaTemizligi; kural-derleme-testi = yayın yok, yalnızca derleme denemesi'
         type: choice
         default: lead
         options:
           - lead
           - kurallar
+          - kural-derleme-testi
 
 permissions:
   contents: read
@@ -27,7 +31,7 @@ jobs:
     name: Yayınla (${{ inputs.hedef }})
     runs-on: ubuntu-latest
     # Yalnızca main'deki kod yayınlanır
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.hedef != 'kural-derleme-testi'
     env:
       HEDEF: ${{ inputs.hedef }}
       TANISMA_URL: https://europe-west1-kocpaneli.cloudfunctions.net/tanismaFormu
@@ -67,7 +71,7 @@ jobs:
       - name: Yetki kontrolü
         continue-on-error: true
         env:
-          ISTENEN: '["cloudfunctions.functions.create","cloudfunctions.functions.update","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.generateUploadUrl","cloudfunctions.operations.get","cloudfunctions.functions.setIamPolicy","run.services.get","run.services.getIamPolicy","run.services.setIamPolicy","iam.serviceAccounts.actAs","cloudscheduler.jobs.create","cloudscheduler.jobs.update","cloudscheduler.jobs.get","firebaserules.rulesets.create","firebaserules.releases.create","firebaserules.releases.update","firebaserules.releases.list","serviceusage.services.get","artifactregistry.repositories.get"]'
+          ISTENEN: '["cloudfunctions.functions.create","cloudfunctions.functions.update","cloudfunctions.functions.get","cloudfunctions.functions.list","cloudfunctions.functions.generateUploadUrl","cloudfunctions.operations.get","cloudfunctions.functions.setIamPolicy","run.services.get","run.services.getIamPolicy","run.services.setIamPolicy","iam.serviceAccounts.actAs","cloudscheduler.jobs.create","cloudscheduler.jobs.update","cloudscheduler.jobs.get","firebaserules.rulesets.create","firebaserules.releases.create","firebaserules.releases.update","firebaserules.releases.list","serviceusage.services.get","artifactregistry.repositories.get","firebaseextensions.instances.list","datastore.databases.getMetadata"]'
         run: |
           curl -s -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
             -H 'Content-Type: application/json' \
@@ -101,3 +105,34 @@ jobs:
           cat basliklar.txt
           grep -qi '^access-control-allow-origin: https://elsway.com.tr' basliklar.txt
           echo "tanismaFormu yayında; elsway.com.tr'den gelen isteklere açık."
+
+  kural-derleme-testi:
+    name: Kural derleme testi (yayın yok)
+    runs-on: ubuntu-latest
+    # Herhangi bir dalda çalışabilir: hiçbir şeyi yayınlamaz (release oluşturmaz)
+    if: inputs.hedef == 'kural-derleme-testi'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Google Cloud kimlik doğrulaması
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      - name: gcloud kur
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Kuralları Firebase derleyicisinde derle
+        run: |
+          node -e 'const fs = require("fs"); process.stdout.write(JSON.stringify({ source: { files: [{ name: "firestore.rules", content: fs.readFileSync("firestore.rules", "utf8") }] } }))' > govde.json
+          TOKEN=$(gcloud auth print-access-token)
+          kod=$(curl -s -o yanit.json -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+            "https://firebaserules.googleapis.com/v1/projects/kocpaneli/rulesets" -d @govde.json)
+          echo "Derleme (rulesets.create) → HTTP $kod"
+          ad=$(node -e 'const y = require("./yanit.json"); if (y.error) { console.error("DERLENEMEDİ: " + y.error.message); process.exit(1); } console.log(y.name);')
+          # Oluşan ruleset hiçbir release'e bağlı değil (yayında değil); hemen silinir
+          curl -s -o /dev/null -w "Deneme ruleset'i silindi (rulesets.delete) → HTTP %{http_code}\n" \
+            -X DELETE -H "Authorization: Bearer $TOKEN" "https://firebaserules.googleapis.com/v1/$ad"
+          echo "firestore.rules üretim derleyicisinde derlendi. Hiçbir şey yayınlanmadı."

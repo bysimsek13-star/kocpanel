@@ -17,6 +17,7 @@ import {
 import { readFileSync } from 'fs';
 import { doc, getDoc, setDoc, updateDoc, addDoc, collection } from 'firebase/firestore';
 import { resolve } from 'path';
+import { makeAdmin, makeOgrenci, makeLead } from './factories';
 
 // ─── Test ortamı ──────────────────────────────────────────────────────────────
 
@@ -605,5 +606,69 @@ describe('leads ve basvurular (web sitesi)', () => {
 
   it('koç başvuru geçmişini okuyamaz', async () => {
     await assertFails(getDoc(doc(kocDb(), 'leads', LEAD_ID, 'basvurular', 'b1')));
+  });
+});
+
+// ─── Kural yardımcılarının kapsamı — derleme karmaşıklığı düzeltmesi (2026-12) ─
+// isVeli/isKendisi/isOgrencininKocu/isVelininOgrencisi /ogrenciler bloğuna taşındı;
+// isOgrenci ve myRole satır içine alındı. Erişim davranışı aynı kalmalı.
+
+describe('kural yardımcıları — kapsam taşındıktan sonra davranış aynı', () => {
+  const FINANSUID = 'finans_uid_1';
+  const OGRUID2 = 'ogr_uid_2';
+
+  beforeEach(async () => {
+    await seedTemelVeri();
+    await testEnv.withSecurityRulesDisabled(async ctx => {
+      const db = ctx.firestore();
+      await setDoc(
+        doc(db, 'kullanicilar', FINANSUID),
+        makeAdmin({ id: FINANSUID, uid: FINANSUID, rol: 'finans' })
+      );
+      await setDoc(
+        doc(db, 'ogrenciler', OGRUID2),
+        makeOgrenci({ id: OGRUID2, uid: OGRUID2, kocId: KOCID2 })
+      );
+      await setDoc(doc(db, 'ogrenciler', OGRUID, 'hedefler', 'h1'), { baslik: 'Hedef' });
+      await setDoc(doc(db, 'ogrenciler', OGRUID2, 'hedefler', 'h1'), { baslik: 'Hedef' });
+      await setDoc(doc(db, 'ogrenciler', OGRUID, 'kocNotlari', 'n1'), { metin: 'Not' });
+      await setDoc(doc(db, 'kutuphane', 'k1'), { koc_uid: KOCID, ad: 'Kaynak' });
+      await setDoc(doc(db, 'leads', 'lead1'), makeLead());
+    });
+  });
+
+  it('veli kendi öğrencisinin hedeflerini okuyabilir', async () => {
+    await assertSucceeds(getDoc(doc(veliDb(), 'ogrenciler', OGRUID, 'hedefler', 'h1')));
+  });
+
+  it('veli başka öğrencinin hedeflerini okuyamaz', async () => {
+    await assertFails(getDoc(doc(veliDb(), 'ogrenciler', OGRUID2, 'hedefler', 'h1')));
+  });
+
+  it('veli başka öğrencinin dokümanını okuyamaz', async () => {
+    await assertFails(getDoc(doc(veliDb(), 'ogrenciler', OGRUID2)));
+  });
+
+  it('öğrenci kendi hedefini okuyabilir ama yazamaz', async () => {
+    await assertSucceeds(getDoc(doc(ogrDb(), 'ogrenciler', OGRUID, 'hedefler', 'h1')));
+    await assertFails(
+      setDoc(doc(ogrDb(), 'ogrenciler', OGRUID, 'hedefler', 'h2'), { baslik: 'x' })
+    );
+  });
+
+  it('koç kendi öğrencisinin koç notunu okuyabilir, başka koç okuyamaz', async () => {
+    await assertSucceeds(getDoc(doc(kocDb(), 'ogrenciler', OGRUID, 'kocNotlari', 'n1')));
+    await assertFails(getDoc(doc(kocDb(KOCID2), 'ogrenciler', OGRUID, 'kocNotlari', 'n1')));
+  });
+
+  it('öğrenci kütüphane kaynağını okuyabilir, veli okuyamaz', async () => {
+    await assertSucceeds(getDoc(doc(ogrDb(), 'kutuphane', 'k1')));
+    await assertFails(getDoc(doc(veliDb(), 'kutuphane', 'k1')));
+  });
+
+  it('finans lead okuyabilir ve yazabilir', async () => {
+    const finansDb = testEnv.authenticatedContext(FINANSUID).firestore();
+    await assertSucceeds(getDoc(doc(finansDb, 'leads', 'lead1')));
+    await assertSucceeds(updateDoc(doc(finansDb, 'leads', 'lead1'), { kademe: 'Arandı' }));
   });
 });

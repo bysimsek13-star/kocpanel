@@ -2,6 +2,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // DİKKAT — derleme karmaşıklığı sınırı:
+    // Bu düzeyde tanımlanan her fonksiyon, altındaki her match bloğu için ayrıca
+    // derlenir. Fonksiyon sayısı artarsa Firebase kuralları "Ruleset is too complex
+    // to compile" hatasıyla reddeder (2026-12). Yalnızca tek bir bölümde kullanılan
+    // yardımcıları o bölümün match bloğu içinde tanımla (örnek: /ogrenciler).
+
     function isAuth() {
       return request.auth != null;
     }
@@ -10,45 +16,20 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/kullanicilar/$(request.auth.uid)).data;
     }
 
-    function myRole() {
-      return myUserData().rol;
-    }
-
     function isActive() {
       return isAuth() && myUserData().aktif != false;
     }
 
     function isAdmin() {
-      return isAuth() && myRole() == 'admin';
+      return isAuth() && myUserData().rol == 'admin';
     }
 
     function isFinans() {
-      return isAuth() && (myRole() == 'finans' || myRole() == 'admin');
+      return isAuth() && (myUserData().rol == 'finans' || myUserData().rol == 'admin');
     }
 
     function isKoc() {
-      return isAuth() && (myRole() == 'koc' || myRole() == 'admin');
-    }
-
-    function isOgrenci() {
-      return isAuth() && myRole() == 'ogrenci';
-    }
-
-    function isVeli() {
-      return isAuth() && myRole() == 'veli';
-    }
-
-    function isKendisi(ogrenciId) {
-      return isAuth() && request.auth.uid == ogrenciId;
-    }
-
-    function isOgrencininKocu(ogrenciId) {
-      return get(/databases/$(database)/documents/ogrenciler/$(ogrenciId)).data.kocId == request.auth.uid;
-    }
-
-    function isVelininOgrencisi(ogrenciId) {
-      return get(/databases/$(database)/documents/ogrenciler/$(ogrenciId)).data.veliUid == request.auth.uid
-        || myUserData().ogrenciUid == ogrenciId;
+      return isAuth() && (myUserData().rol == 'koc' || myUserData().rol == 'admin');
     }
 
     match /kullanicilar/{userId} {
@@ -86,6 +67,25 @@ service cloud.firestore {
     }
 
     match /ogrenciler/{ogrenciId} {
+      // Yalnızca /ogrenciler ve alt koleksiyonlarında kullanılan yardımcılar
+      // (üst düzeyde tanımlanırsa derleme karmaşıklığı sınırı aşılır — yukarıdaki nota bak)
+      function isVeli() {
+        return isAuth() && myUserData().rol == 'veli';
+      }
+
+      function isKendisi(ogrenciId) {
+        return isAuth() && request.auth.uid == ogrenciId;
+      }
+
+      function isOgrencininKocu(ogrenciId) {
+        return get(/databases/$(database)/documents/ogrenciler/$(ogrenciId)).data.kocId == request.auth.uid;
+      }
+
+      function isVelininOgrencisi(ogrenciId) {
+        return get(/databases/$(database)/documents/ogrenciler/$(ogrenciId)).data.veliUid == request.auth.uid
+          || myUserData().ogrenciUid == ogrenciId;
+      }
+
       allow read, write: if isAdmin();
       // Finans rolü öğrencileri okur, ücret alanlarını günceller
       allow read: if isFinans();
@@ -337,7 +337,7 @@ service cloud.firestore {
       allow create: if isAdmin() || (isKoc() && isActive() && request.resource.data.koc_uid == request.auth.uid);
       allow update, delete: if isAdmin() || (isKoc() && isActive() && resource.data.koc_uid == request.auth.uid);
       // Öğrenci kaynakları okuyabilir (müfredat ders kaynakları için)
-      allow read: if isOgrenci() && isActive();
+      allow read: if isAuth() && myUserData().rol == 'ogrenci' && isActive();
     }
 
     // ── YouTube Playlists ────────────────────────────────────────────────────
@@ -349,7 +349,7 @@ service cloud.firestore {
       allow update, delete: if isAdmin() || (isKoc() && isActive() && resource.data.coachId == request.auth.uid);
 
       // Öğrenci de videoları okuyabilir (koçunun playlist'i)
-      allow read:   if isOgrenci() && isActive();
+      allow read:   if isAuth() && myUserData().rol == 'ogrenci' && isActive();
 
       match /videos/{videoId} {
         allow read:  if isAuth() && isActive();
