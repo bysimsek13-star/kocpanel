@@ -121,20 +121,27 @@ describe('anonimYama', () => {
 });
 
 // ── Bildirim + saklama işleyicileri (sahte db ile) ───────────────────────────
-const { leadBasvuruBildirimIsle, leadSaklamaIsle } = require('../lead.js');
+const { leadBasvuruBildirimIsle, leadSaklamaIsle, mailKuyruguTemizle } = require('../lead.js');
 
-function sahteDb({ kullanicilar = [], flag = null, leadDocs = [] } = {}) {
+function sahteDb({ kullanicilar = [], flag = null, leadDocs = [], mailDocs = [] } = {}) {
   const batch = { set: vi.fn(), update: vi.fn(), delete: vi.fn(), commit: vi.fn(() => Promise.resolve()) };
+  const docsFor = ad =>
+    ad === 'kullanicilar'
+      ? kullanicilar.map(k => ({ id: k.id, data: () => k }))
+      : ad === 'mail'
+        ? mailDocs
+        : leadDocs;
+  const sorgu = ad => {
+    const docs = docsFor(ad);
+    const sonuc = () => Promise.resolve({ docs, empty: docs.length === 0, size: docs.length });
+    return { get: sonuc, limit: () => ({ get: sonuc }) };
+  };
   const db = {
     batch: () => batch,
     collection: ad => ({
-      doc: () => ({ get: () => Promise.resolve({ exists: !!flag, data: () => flag }) }),
-      where: () => ({
-        get: () =>
-          Promise.resolve({
-            docs: ad === 'kullanicilar' ? kullanicilar.map(k => ({ id: k.id, data: () => k })) : leadDocs,
-          }),
-      }),
+      ad,
+      doc: () => ({ koleksiyon: ad, get: () => Promise.resolve({ exists: !!flag, data: () => flag }) }),
+      where: () => sorgu(ad),
     }),
   };
   return { db, batch };
@@ -155,7 +162,8 @@ describe('leadBasvuruBildirimIsle', () => {
       { leadId: 'L1', basvuruId: 'B1' }
     );
     expect(sayi).toBe(2);
-    expect(batch.set.mock.calls[0][1]).toMatchObject({
+    expect(batch.set.mock.calls[0][0].koleksiyon).toBe('mail');
+    expect(batch.set.mock.calls[1][1]).toMatchObject({
       aliciId: 'a1',
       tip: 'yeni_lead',
       entityId: 'L1',
@@ -164,9 +172,45 @@ describe('leadBasvuruBildirimIsle', () => {
     expect(batch.commit).toHaveBeenCalledTimes(1);
   });
 
+  it("her başvuruda info@elsway.com.tr'ye e-posta belgesi yazar; panel kullanıcısı olmasa da", async () => {
+    const { db, batch } = sahteDb();
+    const sayi = await leadBasvuruBildirimIsle(
+      db,
+      { veliAdi: 'Ayşe', email: 'ayse@ornek.com', segment: 'yks' },
+      { leadId: 'L1', basvuruId: 'B1' },
+      new Date('2026-12-12T10:00:00Z')
+    );
+    expect(sayi).toBe(0);
+    expect(batch.set).toHaveBeenCalledTimes(1);
+    const [ref, belge] = batch.set.mock.calls[0];
+    expect(ref.koleksiyon).toBe('mail');
+    expect(belge).toMatchObject({
+      to: 'info@elsway.com.tr',
+      replyTo: 'ayse@ornek.com',
+      meta: { leadId: 'L1', basvuruId: 'B1' },
+    });
+    expect(belge.message.subject).toBe('Yeni tanışma talebi: Ayşe (YKS)');
+    expect(batch.commit).toHaveBeenCalledTimes(1);
+  });
+
   it('başvuru verisi yoksa hiçbir şey yazmaz', async () => {
     const { db, batch } = sahteDb();
     expect(await leadBasvuruBildirimIsle(db, undefined, {})).toBe(0);
+    expect(batch.commit).not.toHaveBeenCalled();
+  });
+});
+
+describe('mailKuyruguTemizle', () => {
+  it('30 günden eski e-posta kuyruğu belgelerini siler', async () => {
+    const mailDocs = [{ ref: 'm1' }, { ref: 'm2' }];
+    const { db, batch } = sahteDb({ mailDocs });
+    expect(await mailKuyruguTemizle(db, new Date('2026-12-12T00:00:00Z'))).toBe(2);
+    expect(batch.delete.mock.calls.map(c => c[0])).toEqual(['m1', 'm2']);
+  });
+
+  it('silinecek belge yoksa yazma yapmaz', async () => {
+    const { db, batch } = sahteDb();
+    expect(await mailKuyruguTemizle(db, new Date())).toBe(0);
     expect(batch.commit).not.toHaveBeenCalled();
   });
 });
