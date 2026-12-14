@@ -1,0 +1,41 @@
+name: Sahipsiz veli temizliği
+
+# Öğrencisi silinmiş ama hesabı kalmış velileri bulur. "rapor" yalnızca sayar;
+# "sil" velinin kardeşi varsa ona bağlar, yoksa veli hesabını siler (geri alınamaz).
+on:
+  workflow_dispatch:
+    inputs:
+      islem:
+        description: 'rapor = yalnızca say; sil = temizle (geri alınamaz)'
+        type: choice
+        default: rapor
+        options:
+          - rapor
+          - sil
+
+permissions:
+  contents: read
+
+jobs:
+  temizlik:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bağımlılıklar
+        run: npm ci --omit=dev
+        working-directory: functions
+      - name: Google Cloud kimlik doğrulaması
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Çalıştır (${{ inputs.islem }})
+        working-directory: functions
+        env:
+          GCLOUD_PROJECT: kocpaneli
+          ISLEM: ${{ inputs.islem }}
+        run: |
+          if [ "$ISLEM" = sil ]; then node scripts/sahipsizVeliler.js --sil; else node scripts/sahipsizVeliler.js; fi

@@ -11,12 +11,13 @@ on:
   workflow_dispatch:
     inputs:
       hedef:
-        description: 'Ne yayınlansın? lead = Firestore kuralları + tanismaFormu, leadBasvuruBildirim, leadSaklamaTemizligi; kural-derleme-testi = yayın yok, yalnızca derleme denemesi'
+        description: 'Ne yayınlansın? lead = Firestore kuralları + tanismaFormu, leadBasvuruBildirim, leadSaklamaTemizligi; kullanici-sil = öğrenci silinince velisini de temizleyen kullaniciSil; kural-derleme-testi = yayın yok, yalnızca derleme denemesi'
         type: choice
         default: lead
         options:
           - lead
           - kurallar
+          - kullanici-sil
           - kural-derleme-testi
 
 permissions:
@@ -55,6 +56,7 @@ jobs:
           case "$HEDEF" in
             lead) echo "only=firestore:rules,functions:tanismaFormu,functions:leadBasvuruBildirim,functions:leadSaklamaTemizligi" >> "$GITHUB_OUTPUT" ;;
             kurallar) echo "only=firestore:rules" >> "$GITHUB_OUTPUT" ;;
+            kullanici-sil) echo "only=functions:kullaniciSil" >> "$GITHUB_OUTPUT" ;;
             *) echo "Bilinmeyen hedef: $HEDEF"; exit 1 ;;
           esac
 
