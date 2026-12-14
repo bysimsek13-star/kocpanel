@@ -21,6 +21,7 @@ const {
   emailGecerliMi,
   ogrencisiniDogrula,
 } = require('./helpers');
+const { ogrenciVelisiniTemizle } = require('./veliTemizlik');
 
 const db = getFirestore();
 const auth = getAuth();
@@ -370,14 +371,19 @@ exports.kullaniciSil = onCall({ enforceAppCheck: true }, async (request) => {
   const kul = kulSnap.exists ? kulSnap.data() : {};
   const rol = kul.rol || 'bilinmiyor';
 
-  const batch = db.batch();
+  let veliSonuclari = [];
   if (rol === 'ogrenci') {
-    for (const kol of ['denemeler', 'program', 'mesajlar', 'calisma', 'notlar', 'hedefler', 'mufredat']) {
-      const snap = await db.collection('ogrenciler').doc(uid).collection(kol).get();
-      snap.docs.forEach(d => batch.delete(d.ref));
-    }
-    batch.delete(db.collection('ogrenciler').doc(uid));
+    // Önce veli: öğrencisi kalmayan veli hesabı da silinir, kardeşi varsa ona bağlanır
+    const ogrRef = db.collection('ogrenciler').doc(uid);
+    const ogrSnap = await ogrRef.get();
+    veliSonuclari = await ogrenciVelisiniTemizle({
+      db, auth, ogrenciUid: uid, ogrenciVerileri: [kul, ogrSnap.exists ? ogrSnap.data() : null],
+    });
+    // Tüm alt koleksiyonlar (program_v2, konu_takip, veliRaporlari vb.) dahil
+    await db.recursiveDelete(ogrRef);
   }
+
+  const batch = db.batch();
   if (rol === 'koc') {
     const ogrSnap = await db.collection('ogrenciler').where('kocId', '==', uid).get();
     ogrSnap.docs.forEach(d => {
@@ -394,10 +400,10 @@ exports.kullaniciSil = onCall({ enforceAppCheck: true }, async (request) => {
   await logYaz({
     kim: request.auth.uid, kimIsim: arayan.isim || 'Admin',
     ne: 'kullanici_sil', kimi: uid, kimiIsim: kul.isim || uid,
-    detay: { rol },
+    detay: { rol, veliler: veliSonuclari },
   });
 
-  return { silindi: true };
+  return { silindi: true, veliler: veliSonuclari };
 });
 
 // ═══════════════════════════════════════════════════════
