@@ -4,6 +4,7 @@ import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './components/Toast';
 import ErrorBoundary from './components/ErrorBoundary';
+import YenileDugmesi from './components/YenileDugmesi';
 import ElsWayLogo from './components/ElsWayLogo';
 
 // Lazy loading - Performans için sayfaları sadece ihtiyaç duyulduğunda yükler
@@ -157,13 +158,16 @@ function AppRoutes() {
   const PanelComponent = hedef.component;
 
   return (
-    <Suspense fallback={<YuklemeEkrani />}>
-      <Routes>
-        <Route path={`${hedef.basePath}/*`} element={<PanelComponent />} />
-        {rol === 'admin' && <Route path="/crm/*" element={<CrmPaneli />} />}
-        <Route path="*" element={<Navigate to={hedef.basePath} replace />} />
-      </Routes>
-    </Suspense>
+    <>
+      <Suspense fallback={<YuklemeEkrani />}>
+        <Routes>
+          <Route path={`${hedef.basePath}/*`} element={<PanelComponent />} />
+          {rol === 'admin' && <Route path="/crm/*" element={<CrmPaneli />} />}
+          <Route path="*" element={<Navigate to={hedef.basePath} replace />} />
+        </Routes>
+      </Suspense>
+      <YenileDugmesi />
+    </>
   );
 }
 
