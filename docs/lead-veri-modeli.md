@@ -170,3 +170,20 @@ Yeni Talep → Arandı → Tanışma Planlandı → Tanışma Yapıldı → Tekl
 Başlık: `X-Firebase-AppCheck` — elsway.com.tr ve önizleme adresinden gelen isteklerde zorunlu.
 
 Yanıtlar: `200 {ok:true}` · `400 {hata}` (kullanıcıya gösterilebilir Türkçe mesaj) · `401 {hata}` (App Check) · `405` · `429 {hata}` · `500 {hata}`.
+
+## 9. Koç adayı çalışması (`tur: 'koc-degerlendirme'`)
+
+`elsway.com.tr/koc-degerlendirme` sayfası aynı uç noktaya gönderir. **Lead açılmaz**, CRM'e
+yazılmaz: `mail` koleksiyonuna info@elsway.com.tr için bir belge eklenir (yanıt adresi adayın
+e-postası, 30 gün sonra silinir). Kod: `functions/kocDegerlendirme.js`.
+
+| Alan | Zorunlu | Not |
+|---|---|---|
+| `isim`, `email` | ✓ | |
+| `ogrenci` | ✓ | `deniz` (YKS) veya `ela` (LGS); ikisi de örnek öğrenci |
+| `program` | ✓ | 7 günlük dizi (pazartesiden); her gün `{ ders, dakika, not }` listesi, en az bir blok |
+| `veliMesaji`, `ogrenciMesaji` | ✓ | en fazla 2000 karakter |
+| `sureler` | | `{ toplam, program, veli, mesaj }`, etkin geçirilen saniye |
+| `website` | | honeypot |
+
+Hız sınırı: IP özeti başına saatte 5 (tanışma formundan ayrı sayılır). App Check aynı şekilde zorunlu.

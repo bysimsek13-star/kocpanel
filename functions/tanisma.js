@@ -6,6 +6,7 @@
  *   - App Check: yeni siteden (elsway.com.tr) gelen istekte geçerli jeton zorunlu;
  *     eski site (elsway.web.app) jeton göndermez, onda yalnızca kaydedilir
  *   - tur: 'tanisma' (varsayılan) veya 'burs' (Elsa Bursu başvurusu)
+ *   - tur: 'koc-degerlendirme' → koç adayının çalışması; lead açılmaz, info@'ya e-posta olur
  *   - aynı telefonla son 30 günde lead varsa ona eklenir, yoksa yeni lead açılır
  *   - her gönderim leads/{id}/basvurular altına yazılır → leadBasvuruBildirim tetiklenir
  * Şema: docs/lead-veri-modeli.md
@@ -23,6 +24,11 @@ const {
   yeniLeadVerisi,
   basvuruVerisi,
 } = require('./tanismaUtils');
+const {
+  KOC_DEGERLENDIRME_TURU,
+  kocDegerlendirmeDogrula,
+  kocDegerlendirmeEpostasi,
+} = require('./kocDegerlendirme');
 
 const IZINLI_KAYNAKLAR = [
   'https://elsway.com.tr',
@@ -76,6 +82,37 @@ function appCheckZorunlu(req) {
   return APP_CHECK_ZORUNLU_KAYNAKLAR.includes(kaynak);
 }
 
+async function limitAsildi(db, req, eylem) {
+  try {
+    await rateLimitKontrol(ipOzeti(req), eylem, SAATLIK_LIMIT, 3600, db);
+    return false;
+  } catch (e) {
+    if (e.message === 'RATE_LIMIT_ASILDI') return true;
+    throw e;
+  }
+}
+
+const LIMIT_YANITI = {
+  durum: 429,
+  govde: { hata: 'Çok fazla deneme. Lütfen daha sonra tekrar deneyin.' },
+};
+
+async function kocDegerlendirmeIsle(db, req) {
+  const sonuc = kocDegerlendirmeDogrula(req.body);
+  if (sonuc.spam) return { durum: 200, govde: { ok: true } };
+  if (sonuc.hata) return { durum: 400, govde: { hata: sonuc.hata } };
+  if (await limitAsildi(db, req, 'koc-degerlendirme')) return LIMIT_YANITI;
+
+  const batch = db.batch();
+  batch.set(db.collection('mail').doc(), {
+    ...kocDegerlendirmeEpostasi(sonuc.veri),
+    olusturma: FieldValue.serverTimestamp(),
+    meta: { tur: KOC_DEGERLENDIRME_TURU },
+  });
+  await batch.commit();
+  return { durum: 200, govde: { ok: true } };
+}
+
 /**
  * Asıl iş mantığı — db ve zaman dışarıdan verilir (test edilebilir).
  * Dönüş: { durum: HTTP kodu, govde: JSON }
@@ -88,19 +125,14 @@ async function tanismaFormuIsle(db, req, simdi = new Date(), dogrula = varsayila
     return { durum: 401, govde: { hata: 'Doğrulama başarısız. Sayfayı yenileyip tekrar deneyin.' } };
   }
 
+  if (req.body && req.body.tur === KOC_DEGERLENDIRME_TURU) return kocDegerlendirmeIsle(db, req);
+
   const sonuc = tanismaDogrula(req.body);
   // Bot'a başarı görünümü ver, hiçbir şey yazma
   if (sonuc.spam) return { durum: 200, govde: { ok: true } };
   if (sonuc.hata) return { durum: 400, govde: { hata: sonuc.hata } };
 
-  try {
-    await rateLimitKontrol(ipOzeti(req), 'tanisma', SAATLIK_LIMIT, 3600, db);
-  } catch (e) {
-    if (e.message === 'RATE_LIMIT_ASILDI') {
-      return { durum: 429, govde: { hata: 'Çok fazla deneme. Lütfen daha sonra tekrar deneyin.' } };
-    }
-    throw e;
-  }
+  if (await limitAsildi(db, req, 'tanisma')) return LIMIT_YANITI;
 
   const v = sonuc.veri;
   const ts = FieldValue.serverTimestamp();
