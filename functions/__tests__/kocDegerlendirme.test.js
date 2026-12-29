@@ -8,16 +8,23 @@ const require = createRequire(import.meta.url);
 const { kocDegerlendirmeDogrula, kocDegerlendirmeEpostasi } = require('../kocDegerlendirme.js');
 const { tanismaFormuIsle } = require('../tanisma.js');
 
+const slot = (tip, baslangic, bitis, ders = '', icerik = '') => ({
+  tip,
+  baslangic,
+  bitis,
+  ders,
+  icerik,
+});
 const program = () => [
   [
-    { ders: 'Matematik', dakika: 90, not: 'Problemler' },
-    { ders: 'Türkçe', dakika: 60, not: '' },
+    slot('soru', '19:30', '21:00', 'Temel Matematik', 'Problemler'),
+    slot('tekrar', '21:00', '22:00', 'Türkçe'),
   ],
   [],
   [],
   [],
   [],
-  [{ ders: 'Deneme', dakika: 120, not: 'TYT' }],
+  [slot('deneme', '10:00', '12:00', '', 'TYT'), slot('diger', '', '')],
   [],
 ];
 const govde = (ek = {}) => ({
@@ -26,21 +33,29 @@ const govde = (ek = {}) => ({
   email: 'Ornek@Example.com',
   ogrenci: 'deniz',
   program: program(),
-  veliMesaji: 'Merhaba. Bu hafta programı yeniledik.',
-  ogrenciMesaji: 'Bugün bir saatle başlayalım.',
+  veliMesajlari: ['Merhaba. Bu hafta programı yeniledik.', 'Üç saat yeterli.'],
+  ogrenciMesajlari: ['Selam Deniz.', 'Anladım.', 'Bugün bir saatle başlayalım.'],
   sureler: { toplam: 1620, program: 900, veli: 480, mesaj: 40 },
   ...ek,
 });
 
 describe('kocDegerlendirmeDogrula', () => {
   it('geçerli çalışma → sınırlanmış veri', () => {
-    const { veri } = kocDegerlendirmeDogrula(govde({ veliMesaji: 'a'.repeat(5000) }));
+    const { veri } = kocDegerlendirmeDogrula(
+      govde({ veliMesajlari: ['a'.repeat(5000), 'b', 'fazla'] })
+    );
     expect(veri).toMatchObject({
       isim: 'Örnek Aday',
       email: 'ornek@example.com',
       ogrenci: 'deniz',
     });
-    expect(veri.veliMesaji).toHaveLength(2000);
+    expect(veri.veliMesajlari.map(m => m.length)).toEqual([1000, 1]);
+  });
+
+  it('listede olmayan ders ve bozuk saat boş yazılır, etüt kalır', () => {
+    const gun = [slot('konu', '9:5', '25:00', 'Matematik', 'a\nb'), { tip: 'toString' }, null];
+    const { veri } = kocDegerlendirmeDogrula(govde({ program: [gun, [], [], [], [], [], []] }));
+    expect(veri.program[0]).toEqual([slot('konu', '', '', '', 'a b')]);
   });
 
   it('honeypot doluysa spam', () => {
@@ -54,9 +69,10 @@ describe('kocDegerlendirmeDogrula', () => {
     [{ ogrenci: 'toString' }, /öğrenci seç/],
     [{ program: undefined }, /Programa/],
     [{ program: [[], [], [], [], [], [], []] }, /Programa/],
-    [{ program: [[{ ders: 'Bilinmeyen', dakika: 60 }], [], [], [], [], [], []] }, /Programa/],
-    [{ veliMesaji: ' ' }, /Veliye/],
-    [{ ogrenciMesaji: { a: 1 } }, /Öğrencine/],
+    [{ program: [[{ tip: 'bilinmeyen' }], [], [], [], [], [], []] }, /Programa/],
+    [{ veliMesajlari: ['Merhaba.', ' '] }, /Velinin/],
+    [{ ogrenciMesajlari: { a: 1 } }, /Öğrencinin/],
+    [{ ogrenciMesajlari: ['Bir', 'İki'] }, /Öğrencinin/],
   ])('hatalı alan %o', (ek, mesaj) => {
     expect(kocDegerlendirmeDogrula(govde(ek)).hata).toMatch(mesaj);
   });
@@ -80,17 +96,31 @@ describe('kocDegerlendirmeEpostasi', () => {
   it('gün, hafta ve ders toplamlarını yazar', () => {
     const { text } = belge().message;
     expect(text).toContain(
-      'Pazartesi (2 sa 30 dk / 3 sa): Matematik 1 sa 30 dk: Problemler; Türkçe 1 sa'
+      'Pazartesi (2 sa 30 dk / 3 sa): 19:30-21:00, Temel Matematik, Soru Çözümü, Problemler; 21:00-22:00, Türkçe, Tekrar'
     );
     expect(text).toContain('Salı (0 dk / 3 sa): boş');
     expect(text).toContain('Haftalık toplam: 4 sa 30 dk / 27 sa');
-    expect(text).toContain('Derslere göre: Türkçe 1 sa, Matematik 1 sa 30 dk, Deneme 2 sa');
-    expect(text).toContain('Veliye mesaj (2 cümle, sınır 5)');
+    expect(text).toContain('Etüt sayısı: 4 (1 tanesi saatsiz)');
+    expect(text).toContain(
+      'Derslere göre: Türkçe 1 sa, Temel Matematik 1 sa 30 dk, Ders seçilmemiş 2 sa'
+    );
+    expect(text).toContain('Türlere göre: Soru Çözümü 1 sa 30 dk, Tekrar 1 sa, Deneme 2 sa');
     expect(text).toContain("öğrenci 1 dk'dan az");
   });
 
+  it('her cevap, cevapladığı mesajın altında durur', () => {
+    const { text } = belge().message;
+    expect(text).toContain(
+      '> Netleri neden düşüyor? (cevap 2 cümle, sınır 5)\nMerhaba. Bu hafta programı yeniledik.'
+    );
+    expect(text).toContain('> Akşam telefona dalıyor\nAnladım.');
+  });
+
   it('HTML kaçırılır', () => {
-    const { html } = belge({ isim: '<b>Ad</b>', ogrenciMesaji: '<script>x</script>' }).message;
+    const { html } = belge({
+      isim: '<b>Ad</b>',
+      ogrenciMesajlari: ['<script>x</script>', 'a', 'b'],
+    }).message;
     expect(html).not.toMatch(/<script>|<b>Ad/);
     expect(html).toContain('&lt;script&gt;');
   });
@@ -124,7 +154,7 @@ describe('tanismaFormuIsle: koç çalışması', () => {
 
   it('eksik çalışma 400, limit 429, jetonsuz site isteği 401; hiçbiri yazmaz', async () => {
     const bos = sahteDb();
-    expect((await tanismaFormuIsle(bos.db, istek(govde({ veliMesaji: '' })))).durum).toBe(400);
+    expect((await tanismaFormuIsle(bos.db, istek(govde({ veliMesajlari: [] })))).durum).toBe(400);
     const siteden = istek(govde(), { origin: 'https://elsway.com.tr' });
     expect((await tanismaFormuIsle(bos.db, siteden)).durum).toBe(401);
     const dolu = sahteDb(true);

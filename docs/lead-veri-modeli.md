@@ -180,9 +180,10 @@ e-postası, 30 gün sonra silinir). Kod: `functions/kocDegerlendirme.js`.
 | Alan | Zorunlu | Not |
 |---|---|---|
 | `isim`, `email` | ✓ | |
-| `ogrenci` | ✓ | `deniz` (YKS) veya `ela` (LGS); ikisi de örnek öğrenci |
-| `program` | ✓ | 7 günlük dizi (pazartesiden); her gün `{ ders, dakika, not }` listesi, en az bir blok |
-| `veliMesaji`, `ogrenciMesaji` | ✓ | en fazla 2000 karakter |
+| `ogrenci` | ✓ | `deniz` (YKS) veya `ela` (LGS); ikisi de kurgu |
+| `program` | ✓ | 7 günlük dizi (pazartesiden); her gün en fazla 10 `{ tip, baslangic, bitis, ders, icerik }`, toplamda en az bir etüt. `tip` paneldeki etüt tipleri, saat `HH:MM` ya da boş, `ders` öğrencinin ders listesinden ya da boş |
+| `veliMesajlari` | ✓ | velinin mesajlarına 2 cevap, sırayla; her biri en fazla 1000 karakter |
+| `ogrenciMesajlari` | ✓ | öğrencinin mesajlarına 3 cevap, sırayla; her biri en fazla 1000 karakter |
 | `sureler` | | `{ toplam, program, veli, mesaj }`, etkin geçirilen saniye |
 | `website` | | honeypot |
 
