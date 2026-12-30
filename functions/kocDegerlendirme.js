@@ -2,8 +2,8 @@
  * kocDegerlendirme.js — Koç adayının ikinci aşama çalışması (saf fonksiyonlar)
  *
  * elsway.com.tr/koc-degerlendirme sayfası tanismaFormu uç noktasına
- * `tur: 'koc-degerlendirme'` ile gönderir. Lead açılmaz: çalışma yalnızca
- * info@ adresine e-posta olur (`mail` koleksiyonu; belge 30 gün sonra silinir).
+ * `tur: 'koc-degerlendirme'` ile gönderir. Lead açılmaz: çalışma info@ adresine e-posta
+ * olur ve ayrıca saklanır (kocDegerlendirmeKaydi.js).
  * E-postada bölümler ve satırlar hep aynı sıradadır, adaylar yan yana okunabilsin.
  * Sözleşme: docs/lead-veri-modeli.md §9
  */
@@ -163,6 +163,7 @@ function sureMetni(dakika) {
   return [saat && `${saat} sa`, (kalan || !saat) && `${kalan} dk`].filter(Boolean).join(' ');
 }
 
+const ayniAd = (a, b) => a.toLocaleLowerCase('tr') === b.toLocaleLowerCase('tr');
 const dakikaya = sn => (sn > 0 && sn < 60 ? "1 dk'dan az" : `${Math.round(sn / 60)} dk`);
 const toplam = slotlar => slotlar.reduce((t, s) => t + slotDakikasi(s), 0);
 
@@ -202,13 +203,14 @@ function slotMetni(s) {
   return [saatler, s.ders, TIPLER[s.tip], s.icerik].filter(Boolean).join(', ');
 }
 
-/** `mail` koleksiyonuna yazılacak belge */
+/** `mail` koleksiyonuna yazılacak belge; `v.ad` adayın kodundan gelen adıdır, formdaki değil */
 function kocDegerlendirmeEpostasi(v, alici = BILDIRIM_EPOSTA) {
   const o = OGRENCILER[v.ogrenci];
   const s = v.sureler;
   const p = programOzeti(v);
   const kunye = [
-    ['Aday', v.isim],
+    ['Aday', v.ad],
+    ...(ayniAd(v.isim, v.ad) ? [] : [['Forma yazdığı ad', v.isim]]),
     ['E-posta', v.email],
     ['Öğrenci', `${o.ad} (${o.sinav})`],
     ['Harcanan süre', dakikaya(s.toplam)],
@@ -254,7 +256,7 @@ function kocDegerlendirmeEpostasi(v, alici = BILDIRIM_EPOSTA) {
       .join('');
   const html = [
     '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#1e2a3a;max-width:680px">',
-    `<h2 style="margin:0 0 12px;color:#1f386d">${htmlKacir(v.isim)}</h2>`,
+    `<h2 style="margin:0 0 12px;color:#1f386d">${htmlKacir(v.ad)}</h2>`,
     tablo(
       kunye.map(
         ([e, d]) =>
@@ -280,7 +282,7 @@ function kocDegerlendirmeEpostasi(v, alici = BILDIRIM_EPOSTA) {
     to: alici,
     replyTo: v.email,
     message: {
-      subject: `Koç değerlendirmesi: ${v.isim} (${o.ad}, ${dakikaya(s.toplam)})`,
+      subject: `Koç değerlendirmesi: ${v.ad} (${o.ad}, ${dakikaya(s.toplam)})`,
       text,
       html,
     },
@@ -289,6 +291,7 @@ function kocDegerlendirmeEpostasi(v, alici = BILDIRIM_EPOSTA) {
 
 module.exports = {
   KOC_DEGERLENDIRME_TURU,
+  GUNLER,
   kocDegerlendirmeDogrula,
   kocDegerlendirmeEpostasi,
 };

@@ -173,12 +173,24 @@ Yanıtlar: `200 {ok:true}` · `400 {hata}` (kullanıcıya gösterilebilir Türk�
 
 ## 9. Koç adayı çalışması (`tur: 'koc-degerlendirme'`)
 
-`elsway.com.tr/koc-degerlendirme` sayfası aynı uç noktaya gönderir. **Lead açılmaz**, CRM'e
-yazılmaz: `mail` koleksiyonuna info@elsway.com.tr için bir belge eklenir (yanıt adresi adayın
-e-postası, 30 gün sonra silinir). Kod: `functions/kocDegerlendirme.js`.
+`elsway.com.tr/koc-degerlendirme?kod=...` sayfası aynı uç noktaya gönderir. **Lead açılmaz**,
+CRM'e yazılmaz. Kod: `functions/kocDegerlendirme.js`, `functions/kocDegerlendirmeKaydi.js`.
+
+Her adayın linkinde kişiye özel, tek kullanımlık bir kod vardır. Gönderimde tek işlemde üç şey
+yazılır (ya hepsi ya hiçbiri):
+
+- `mail`: info@elsway.com.tr için e-posta (yanıt adresi adayın e-postası, 30 gün sonra silinir)
+- `kocDegerlendirmeleri/{kodun özeti}`: çalışmanın ikinci kaydı (`ad`, cevaplar, süreler, `ozet`:
+  e-posta metni)
+- `kocDegerlendirmeKodlari/{kodun özeti}`: `gonderildi: true`, `gonderimTarihi`
+
+Kod kaydında kod ya da ad açık durmaz: belge kimliği kodun SHA-256 özeti, `adSifreli` adın kodla
+şifrelenmiş hâlidir. İki koleksiyon da güvenlik kurallarındaki genel redle istemcilere kapalıdır;
+Firebase Console'dan yalnızca proje sahibi okur.
 
 | Alan | Zorunlu | Not |
 |---|---|---|
+| `kod` | ✓ | linkteki kod |
 | `isim`, `email` | ✓ | |
 | `ogrenci` | ✓ | `deniz` (YKS) veya `ela` (LGS); ikisi de kurgu |
 | `program` | ✓ | 7 günlük dizi (pazartesiden); her gün en fazla 10 `{ tip, baslangic, bitis, ders, icerik }`, toplamda en az bir etüt. `tip` paneldeki etüt tipleri, saat `HH:MM` ya da boş, `ders` öğrencinin ders listesinden ya da boş |
@@ -188,3 +200,7 @@ e-postası, 30 gün sonra silinir). Kod: `functions/kocDegerlendirme.js`.
 | `website` | | honeypot |
 
 Hız sınırı: IP özeti başına saatte 5 (tanışma formundan ayrı sayılır). App Check aynı şekilde zorunlu.
+Ek yanıtlar: `403 {hata, kod: 'gecersiz'}` · `409 {hata, kod: 'kullanildi'}`.
+
+Sayfa açılınca `{ tur: 'koc-degerlendirme-kod', kod }` sorar → `200 {kod: 'acik' | 'gecersiz' |
+'kullanildi'}`; aday adı dönmez (saatte 60 istek).

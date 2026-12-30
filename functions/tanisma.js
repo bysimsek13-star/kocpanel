@@ -6,7 +6,8 @@
  *   - App Check: yeni siteden (elsway.com.tr) gelen istekte geçerli jeton zorunlu;
  *     eski site (elsway.web.app) jeton göndermez, onda yalnızca kaydedilir
  *   - tur: 'tanisma' (varsayılan) veya 'burs' (Elsa Bursu başvurusu)
- *   - tur: 'koc-degerlendirme' → koç adayının çalışması; lead açılmaz, info@'ya e-posta olur
+ *   - tur: 'koc-degerlendirme' → koç adayının çalışması; lead açılmaz, info@'ya e-posta olur ve
+ *     ayrıca saklanır; 'koc-degerlendirme-kod' → adayın linkindeki kod kullanılabilir mi
  *   - aynı telefonla son 30 günde lead varsa ona eklenir, yoksa yeni lead açılır
  *   - her gönderim leads/{id}/basvurular altına yazılır → leadBasvuruBildirim tetiklenir
  * Şema: docs/lead-veri-modeli.md
@@ -24,11 +25,13 @@ const {
   yeniLeadVerisi,
   basvuruVerisi,
 } = require('./tanismaUtils');
+const { KOC_DEGERLENDIRME_TURU, kocDegerlendirmeDogrula } = require('./kocDegerlendirme');
 const {
-  KOC_DEGERLENDIRME_TURU,
-  kocDegerlendirmeDogrula,
-  kocDegerlendirmeEpostasi,
-} = require('./kocDegerlendirme');
+  KOC_KODU_TURU,
+  KOD_HATALARI,
+  kodDurumu,
+  calismayiKaydet,
+} = require('./kocDegerlendirmeKaydi');
 
 const IZINLI_KAYNAKLAR = [
   'https://elsway.com.tr',
@@ -45,6 +48,8 @@ const APP_CHECK_ZORUNLU_KAYNAKLAR = [
   'https://elsway-web--kocpaneli.europe-west4.hosted.app',
 ];
 const SAATLIK_LIMIT = 5;
+// Kod sorgusu her sayfa açılışında yapılır; yurt ve kampüs ağında aynı IP paylaşılabilir
+const SAATLIK_KOD_LIMITI = 60;
 
 const varsayilanDogrula = jeton => getAppCheck().verifyToken(jeton);
 
@@ -82,9 +87,9 @@ function appCheckZorunlu(req) {
   return APP_CHECK_ZORUNLU_KAYNAKLAR.includes(kaynak);
 }
 
-async function limitAsildi(db, req, eylem) {
+async function limitAsildi(db, req, eylem, sinir = SAATLIK_LIMIT) {
   try {
-    await rateLimitKontrol(ipOzeti(req), eylem, SAATLIK_LIMIT, 3600, db);
+    await rateLimitKontrol(ipOzeti(req), eylem, sinir, 3600, db);
     return false;
   } catch (e) {
     if (e.message === 'RATE_LIMIT_ASILDI') return true;
@@ -103,14 +108,17 @@ async function kocDegerlendirmeIsle(db, req) {
   if (sonuc.hata) return { durum: 400, govde: { hata: sonuc.hata } };
   if (await limitAsildi(db, req, 'koc-degerlendirme')) return LIMIT_YANITI;
 
-  const batch = db.batch();
-  batch.set(db.collection('mail').doc(), {
-    ...kocDegerlendirmeEpostasi(sonuc.veri),
-    olusturma: FieldValue.serverTimestamp(),
-    meta: { tur: KOC_DEGERLENDIRME_TURU },
-  });
-  await batch.commit();
-  return { durum: 200, govde: { ok: true } };
+  const kayit = await calismayiKaydet(db, req.body.kod, sonuc.veri);
+  if (kayit === 'kaydedildi') return { durum: 200, govde: { ok: true } };
+  return {
+    durum: kayit === 'kullanildi' ? 409 : 403,
+    govde: { hata: KOD_HATALARI[kayit], kod: kayit },
+  };
+}
+
+async function kocKoduIsle(db, req) {
+  if (await limitAsildi(db, req, 'koc-degerlendirme-kod', SAATLIK_KOD_LIMITI)) return LIMIT_YANITI;
+  return { durum: 200, govde: { kod: await kodDurumu(db, req.body.kod) } };
 }
 
 /**
@@ -122,10 +130,14 @@ async function tanismaFormuIsle(db, req, simdi = new Date(), dogrula = varsayila
 
   const appCheck = await appCheckDurumu(req, dogrula);
   if (appCheck !== 'gecerli' && appCheckZorunlu(req)) {
-    return { durum: 401, govde: { hata: 'Doğrulama başarısız. Sayfayı yenileyip tekrar deneyin.' } };
+    return {
+      durum: 401,
+      govde: { hata: 'Doğrulama başarısız. Sayfayı yenileyip tekrar deneyin.' },
+    };
   }
 
   if (req.body && req.body.tur === KOC_DEGERLENDIRME_TURU) return kocDegerlendirmeIsle(db, req);
+  if (req.body && req.body.tur === KOC_KODU_TURU) return kocKoduIsle(db, req);
 
   const sonuc = tanismaDogrula(req.body);
   // Bot'a başarı görünümü ver, hiçbir şey yazma
@@ -186,7 +198,9 @@ exports.tanismaFormu = onRequest(
       res.status(durum).json(govde);
     } catch (e) {
       console.error('tanismaFormu hatası:', e.message);
-      res.status(500).json({ hata: 'Talebiniz kaydedilemedi. Lütfen info@elsway.com.tr adresine yazın.' });
+      res
+        .status(500)
+        .json({ hata: 'Talebiniz kaydedilemedi. Lütfen info@elsway.com.tr adresine yazın.' });
     }
   }
 );

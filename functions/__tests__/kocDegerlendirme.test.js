@@ -1,12 +1,15 @@
 /**
  * kocDegerlendirme.test.js — Koç adayı çalışması: doğrulama, e-posta ve uç nokta
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
 const { kocDegerlendirmeDogrula, kocDegerlendirmeEpostasi } = require('../kocDegerlendirme.js');
+const { adCoz, adSifrele, kodCoz, kodOzeti } = require('../kocDegerlendirmeKaydi.js');
 const { tanismaFormuIsle } = require('../tanisma.js');
+
+const KOD = '7K3MZ9QW2XHB4TNV8RCD';
 
 const slot = (tip, baslangic, bitis, ders = '', icerik = '') => ({
   tip,
@@ -83,7 +86,8 @@ describe('kocDegerlendirmeDogrula', () => {
 });
 
 describe('kocDegerlendirmeEpostasi', () => {
-  const belge = ek => kocDegerlendirmeEpostasi(kocDegerlendirmeDogrula(govde(ek)).veri);
+  const belge = (ek, ad = 'Örnek Aday') =>
+    kocDegerlendirmeEpostasi({ ...kocDegerlendirmeDogrula(govde(ek)).veri, ad });
 
   it("info@'ya gider, yanıt adaya; başlıkta aday, öğrenci ve süre var", () => {
     expect(belge()).toMatchObject({
@@ -116,50 +120,121 @@ describe('kocDegerlendirmeEpostasi', () => {
     expect(text).toContain('> Akşam telefona dalıyor\nAnladım.');
   });
 
+  it('ad koddan gelir; forma başka ad yazıldıysa o da görünür', () => {
+    expect(belge({ isim: 'örnek aday' }).message.text).not.toContain('Forma yazdığı');
+    const { subject, text } = belge({ isim: 'Başka Biri' }).message;
+    expect(subject).toContain('Örnek Aday');
+    expect(text).toContain('Aday: Örnek Aday\nForma yazdığı ad: Başka Biri');
+  });
+
   it('HTML kaçırılır', () => {
-    const { html } = belge({
-      isim: '<b>Ad</b>',
-      ogrenciMesajlari: ['<script>x</script>', 'a', 'b'],
-    }).message;
+    const { html } = belge(
+      { isim: '<b>Ad</b>', ogrenciMesajlari: ['<script>x</script>', 'a', 'b'] },
+      '<b>Ad</b>'
+    ).message;
     expect(html).not.toMatch(/<script>|<b>Ad/);
     expect(html).toContain('&lt;script&gt;');
   });
 });
 
+describe('kişiye özel kod', () => {
+  it('biçimi bozuk kod reddedilir, küçük harf kabul edilir', () => {
+    expect(kodCoz(` ${KOD.toLowerCase()} `)).toBe(KOD);
+    for (const k of [undefined, {}, '', 'KISA', `${KOD}A`, 'I'.repeat(20)])
+      expect(kodCoz(k)).toBe('');
+  });
+
+  it('ad yalnızca kendi koduyla açılır, uzunluğu belli olmaz', () => {
+    const sifreli = adSifrele('Çağrı Şükrüoğlu', KOD);
+    expect(adCoz(sifreli, KOD)).toBe('Çağrı Şükrüoğlu');
+    expect(sifreli).toHaveLength(adSifrele('Ad', KOD).length);
+    expect(() => adCoz(sifreli, 'Z'.repeat(20))).toThrow();
+  });
+});
+
 describe('tanismaFormuIsle: koç çalışması', () => {
-  function sahteDb(limitDolu = false) {
-    const batch = { set: vi.fn(), commit: vi.fn(() => Promise.resolve()) };
-    const collection = vi.fn(() => ({ doc: () => ({ id: 'yeni' }) }));
+  // Bellekte küçük bir Firestore: koleksiyon/kimlik → belge
+  function sahteDb({ limitDolu = false, gonderildi = false } = {}) {
+    const kayitlar = new Map([
+      [
+        `kocDegerlendirmeKodlari/${kodOzeti(KOD)}`,
+        { adSifreli: adSifrele('Örnek Aday', KOD), ...(gonderildi ? { gonderildi } : {}) },
+      ],
+    ]);
+    const oku = ref => {
+      const limit = ref.yol.startsWith('rateLimits/');
+      if (limit && limitDolu) {
+        return { exists: true, data: () => ({ istekler: Array(60).fill(Date.now()) }) };
+      }
+      return { exists: kayitlar.has(ref.yol), data: () => kayitlar.get(ref.yol) };
+    };
+    const collection = ad => ({
+      doc: (kimlik = 'yeni') => {
+        const ref = { yol: `${ad}/${kimlik}` };
+        return { ...ref, get: () => Promise.resolve(oku(ref)) };
+      },
+    });
     const runTransaction = fn =>
       fn({
-        get: () =>
-          Promise.resolve({
-            exists: limitDolu,
-            data: () => ({ istekler: Array(5).fill(Date.now()) }),
-          }),
-        set: vi.fn(),
+        get: ref => Promise.resolve(oku(ref)),
+        set: (ref, veri) => void kayitlar.set(ref.yol, veri),
+        update: (ref, veri) => void kayitlar.set(ref.yol, { ...kayitlar.get(ref.yol), ...veri }),
       });
-    return { db: { batch: () => batch, collection, runTransaction }, batch, collection };
+    const oku1 = ad => [...kayitlar].filter(([yol]) => yol.startsWith(`${ad}/`)).map(([, v]) => v);
+    return { db: { collection, runTransaction }, belgeler: oku1 };
   }
   const istek = (body, headers = {}) => ({ method: 'POST', body, headers });
+  const calisma = ek => istek(govde({ kod: KOD, ...ek }));
 
-  it('yalnızca mail belgesi yazar, lead açmaz', async () => {
-    const { db, batch, collection } = sahteDb();
-    const r = await tanismaFormuIsle(db, istek(govde()));
+  it('e-postayı ve ikinci kaydı birlikte yazar, lead açmaz', async () => {
+    const { db, belgeler } = sahteDb();
+    const r = await tanismaFormuIsle(db, calisma());
     expect(r).toEqual({ durum: 200, govde: { ok: true } });
-    expect(batch.set).toHaveBeenCalledTimes(1);
-    expect(batch.set.mock.calls[0][1]).toMatchObject({ to: 'info@elsway.com.tr' });
-    expect(collection).not.toHaveBeenCalledWith('leads');
+    expect(belgeler('mail')).toHaveLength(1);
+    expect(belgeler('mail')[0]).toMatchObject({ to: 'info@elsway.com.tr' });
+    const [kayit] = belgeler('kocDegerlendirmeleri');
+    expect(kayit).toMatchObject({ ad: 'Örnek Aday', email: 'ornek@example.com' });
+    expect(kayit.program[0]).toMatchObject({ gun: 'Pazartesi', etutler: [{ tip: 'soru' }, {}] });
+    expect(kayit.ozet).toBe(belgeler('mail')[0].message.text);
+    expect(JSON.stringify([kayit, belgeler('mail')])).not.toContain(KOD);
+    expect(belgeler('leads')).toHaveLength(0);
+  });
+
+  it('kod bir kez kullanılır: ikinci gönderim 409, yeni kayıt yok', async () => {
+    const { db, belgeler } = sahteDb();
+    await tanismaFormuIsle(db, calisma());
+    const ilk = belgeler('kocDegerlendirmeleri')[0];
+    const r = await tanismaFormuIsle(db, calisma({ isim: 'Başka Biri' }));
+    expect(r).toMatchObject({ durum: 409, govde: { kod: 'kullanildi' } });
+    expect(belgeler('kocDegerlendirmeleri')).toEqual([ilk]);
+  });
+
+  it.each([undefined, 'YANLIS', 'Z'.repeat(20)])('geçersiz kod %s → 403, yazmaz', async kod => {
+    const { db, belgeler } = sahteDb();
+    const r = await tanismaFormuIsle(db, calisma({ kod }));
+    expect(r).toMatchObject({ durum: 403, govde: { kod: 'gecersiz' } });
+    expect(belgeler('mail')).toHaveLength(0);
+  });
+
+  it('kod sorgusu durumu söyler, adı söylemez', async () => {
+    const sor = (db, kod) => tanismaFormuIsle(db, istek({ tur: 'koc-degerlendirme-kod', kod }));
+    expect(await sor(sahteDb().db, KOD)).toEqual({ durum: 200, govde: { kod: 'acik' } });
+    expect(await sor(sahteDb().db, 'x')).toEqual({ durum: 200, govde: { kod: 'gecersiz' } });
+    expect(await sor(sahteDb({ gonderildi: true }).db, KOD)).toEqual({
+      durum: 200,
+      govde: { kod: 'kullanildi' },
+    });
+    expect((await sor(sahteDb({ limitDolu: true }).db, KOD)).durum).toBe(429);
   });
 
   it('eksik çalışma 400, limit 429, jetonsuz site isteği 401; hiçbiri yazmaz', async () => {
     const bos = sahteDb();
-    expect((await tanismaFormuIsle(bos.db, istek(govde({ veliMesajlari: [] })))).durum).toBe(400);
-    const siteden = istek(govde(), { origin: 'https://elsway.com.tr' });
+    expect((await tanismaFormuIsle(bos.db, calisma({ veliMesajlari: [] }))).durum).toBe(400);
+    const siteden = istek(govde({ kod: KOD }), { origin: 'https://elsway.com.tr' });
     expect((await tanismaFormuIsle(bos.db, siteden)).durum).toBe(401);
-    const dolu = sahteDb(true);
-    expect((await tanismaFormuIsle(dolu.db, istek(govde()))).durum).toBe(429);
-    expect(bos.batch.commit).not.toHaveBeenCalled();
-    expect(dolu.batch.commit).not.toHaveBeenCalled();
+    const dolu = sahteDb({ limitDolu: true });
+    expect((await tanismaFormuIsle(dolu.db, calisma())).durum).toBe(429);
+    expect(bos.belgeler('mail')).toHaveLength(0);
+    expect(dolu.belgeler('mail')).toHaveLength(0);
   });
 });
