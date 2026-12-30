@@ -173,7 +173,7 @@ Yanıtlar: `200 {ok:true}` · `400 {hata}` (kullanıcıya gösterilebilir Türk�
 
 ## 9. Koç adayı çalışması (`tur: 'koc-degerlendirme'`)
 
-`elsway.com.tr/koc-degerlendirme?kod=...` sayfası aynı uç noktaya gönderir. **Lead açılmaz**,
+`elsway.com.tr/koc-degerlendirme?davet=...` sayfası aynı uç noktaya gönderir. **Lead açılmaz**,
 CRM'e yazılmaz. Kod: `functions/kocDegerlendirme.js`, `functions/kocDegerlendirmeKaydi.js`.
 
 Her adayın linkinde kişiye özel, tek kullanımlık bir kod vardır. Gönderimde tek işlemde üç şey

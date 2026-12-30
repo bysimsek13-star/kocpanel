@@ -1,7 +1,7 @@
 /**
  * kocDegerlendirmeKaydi.js — Koç adayının kişiye özel kodu ve çalışmasının kaydı
  *
- * Her adaya tek kullanımlık bir kod verilir (elsway.com.tr/koc-degerlendirme?kod=...).
+ * Her adaya tek kullanımlık bir kod verilir (elsway.com.tr/koc-degerlendirme?davet=...).
  *   - kocDegerlendirmeKodlari/{kodun özeti}: kodun kendisi hiçbir yerde açık durmaz; adayın adı
  *     kodla şifrelidir (`adSifreli`), yalnızca kod gelince okunur
  *   - kocDegerlendirmeleri/{kodun özeti}: gönderilen çalışma. info@ e-postasının yanında ikinci
