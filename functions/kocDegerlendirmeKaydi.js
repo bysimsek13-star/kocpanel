@@ -12,7 +12,12 @@
 
 const crypto = require('crypto');
 const { FieldValue } = require('firebase-admin/firestore');
-const { KOC_DEGERLENDIRME_TURU, GUNLER, kocDegerlendirmeEpostasi } = require('./kocDegerlendirme');
+const {
+  KOC_DEGERLENDIRME_TURU,
+  GUNLER,
+  bosBolumler,
+  kocDegerlendirmeEpostasi,
+} = require('./kocDegerlendirme');
 
 const KOC_KODU_TURU = 'koc-degerlendirme-kod';
 const KOD_KOLEKSIYONU = 'kocDegerlendirmeKodlari';
@@ -70,6 +75,7 @@ function calismaBelgesi(veri, ad, eposta) {
     ...veri,
     ad,
     program: veri.program.map((etutler, i) => ({ gun: GUNLER[i], etutler })),
+    bosBolumler: bosBolumler(veri),
     ozet: eposta.message.text,
     olusturma: FieldValue.serverTimestamp(),
   };
