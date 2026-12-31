@@ -42,6 +42,13 @@ const govde = (ek = {}) => ({
   ...ek,
 });
 
+const BOS_CALISMA = {
+  program: [[], [], [], [], [], [], []],
+  veliMesajlari: [],
+  ogrenciMesajlari: [],
+  sureler: {},
+};
+
 describe('kocDegerlendirmeDogrula', () => {
   it('geçerli çalışma → sınırlanmış veri', () => {
     const { veri } = kocDegerlendirmeDogrula(
@@ -70,14 +77,22 @@ describe('kocDegerlendirmeDogrula', () => {
     [{ email: 'yanlis' }, /e-posta/],
     [{ email: 'a@b.co,c@d.co' }, /e-posta/],
     [{ ogrenci: 'toString' }, /öğrenci seç/],
-    [{ program: undefined }, /Programa/],
-    [{ program: [[], [], [], [], [], [], []] }, /Programa/],
-    [{ program: [[{ tip: 'bilinmeyen' }], [], [], [], [], [], []] }, /Programa/],
-    [{ veliMesajlari: ['Merhaba.', ' '] }, /Velinin/],
-    [{ ogrenciMesajlari: { a: 1 } }, /Öğrencinin/],
-    [{ ogrenciMesajlari: ['Bir', 'İki'] }, /Öğrencinin/],
+    [{ program: undefined }, /Program okunamadı/],
+    [{ program: [[], []] }, /Program okunamadı/],
+    [{ veliMesajlari: undefined }, /Veli yazışması/],
+    [{ ogrenciMesajlari: { a: 1 } }, /Öğrenci yazışması/],
   ])('hatalı alan %o', (ek, mesaj) => {
     expect(kocDegerlendirmeDogrula(govde(ek)).hata).toMatch(mesaj);
+  });
+
+  it('boş ve yarım çalışma kabul edilir, cevaplanmayan tur boş kalır', () => {
+    expect(kocDegerlendirmeDogrula(govde(BOS_CALISMA)).veri).toMatchObject({
+      program: BOS_CALISMA.program,
+      veliMesajlari: ['', ''],
+      ogrenciMesajlari: ['', '', ''],
+    });
+    const { veri } = kocDegerlendirmeDogrula(govde({ ogrenciMesajlari: ['Bir', ' '] }));
+    expect(veri.ogrenciMesajlari).toEqual(['Bir', '', '']);
   });
 
   it('gövde yoksa hata döner, çökmez', () => {
@@ -118,6 +133,19 @@ describe('kocDegerlendirmeEpostasi', () => {
       '> Netleri neden düşüyor? (cevap 2 cümle, sınır 5)\nMerhaba. Bu hafta programı yeniledik.'
     );
     expect(text).toContain('> Akşam telefona dalıyor\nAnladım.');
+  });
+
+  it('boş bölümler “Boş bırakıldı” diye görünür, dolu çalışmada geçmez', () => {
+    const { text, html } = belge(BOS_CALISMA).message;
+    expect(text).toContain(
+      'Boş bırakılan: Haftalık program, Veliyle yazışma, Öğrenciyle yazışma\n'
+    );
+    expect(text).toContain('1) Haftalık program\nBoş bırakıldı\n');
+    expect(text).toContain('> Netleri neden düşüyor?\nBoş bırakıldı');
+    expect(html.match(/<p[^>]*>Boş bırakıldı/g)).toHaveLength(6);
+    const yarim = belge({ veliMesajlari: ['Merhaba.'] }).message.text;
+    expect(yarim).toContain('Boş bırakılan: Veliyle yazışma (2 cevaptan 1 tanesi)\n');
+    expect(belge().message.text).not.toContain('Boş bırakıl');
   });
 
   it('ad koddan gelir; forma başka ad yazıldıysa o da görünür', () => {
@@ -200,6 +228,17 @@ describe('tanismaFormuIsle: koç çalışması', () => {
     expect(belgeler('leads')).toHaveLength(0);
   });
 
+  it('boş çalışma da kaydedilir, neyin boş olduğu kayıtta yazar', async () => {
+    const { db, belgeler } = sahteDb();
+    expect((await tanismaFormuIsle(db, calisma(BOS_CALISMA))).durum).toBe(200);
+    expect(belgeler('mail')).toHaveLength(1);
+    expect(belgeler('kocDegerlendirmeleri')[0].bosBolumler).toEqual([
+      'Haftalık program',
+      'Veliyle yazışma',
+      'Öğrenciyle yazışma',
+    ]);
+  });
+
   it('kod bir kez kullanılır: ikinci gönderim 409, yeni kayıt yok', async () => {
     const { db, belgeler } = sahteDb();
     await tanismaFormuIsle(db, calisma());
@@ -227,9 +266,9 @@ describe('tanismaFormuIsle: koç çalışması', () => {
     expect((await sor(sahteDb({ limitDolu: true }).db, KOD)).durum).toBe(429);
   });
 
-  it('eksik çalışma 400, limit 429, jetonsuz site isteği 401; hiçbiri yazmaz', async () => {
+  it('okunamayan çalışma 400, limit 429, jetonsuz site isteği 401; hiçbiri yazmaz', async () => {
     const bos = sahteDb();
-    expect((await tanismaFormuIsle(bos.db, calisma({ veliMesajlari: [] }))).durum).toBe(400);
+    expect((await tanismaFormuIsle(bos.db, calisma({ veliMesajlari: 'x' }))).durum).toBe(400);
     const siteden = istek(govde({ kod: KOD }), { origin: 'https://elsway.com.tr' });
     expect((await tanismaFormuIsle(bos.db, siteden)).durum).toBe(401);
     const dolu = sahteDb({ limitDolu: true });
